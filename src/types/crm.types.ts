@@ -7,106 +7,154 @@ import {
 } from './solar.types';
 
 export type LeadSource = 
-  | 'WEBSITE' 
-  | 'REFERRAL' 
-  | 'WALK_IN' 
-  | 'EXHIBITION' 
-  | 'GOVT_SUBSIDY_PORTAL' 
-  | 'COLD_CALL' 
-  | 'PARTNER';
+  | 'Website'
+  | 'Referral'
+  | 'Walk-in'
+  | 'Exhibition'
+  | 'Govt Subsidy Portal'
+  | 'Cold Call'
+  | 'Partner'
+  | 'Digital Ads'
+  | 'Other';
 
 export type LeadStatus = 
   | 'NEW'
   | 'ASSIGNED'
   | 'CONTACTED'
-  | 'SITE_SURVEY_SCHEDULED'
-  | 'SITE_SURVEY_COMPLETED'
+  | 'FOLLOW_UP'
   | 'QUALIFIED'
+  | 'OPPORTUNITY'
   | 'WON'
-  | 'LOST';
+  | 'LOST'
+  | 'CLOSED';
 
-export type OpportunityStage =
-  | 'QUALIFIED'
-  | 'SURVEY_DONE'
-  | 'PROPOSAL_SENT'
-  | 'NEGOTIATION'
-  | 'WON'
-  | 'LOST';
+export type LeadTemperature = 'COLD' | 'WARM' | 'HOT';
+
+export type LeadPriority = 'LOW' | 'MEDIUM' | 'HIGH';
+
+export type FollowUpType = 
+  | 'Call' 
+  | 'Meeting' 
+  | 'WhatsApp' 
+  | 'Email' 
+  | 'Site Visit';
+
+export type FollowUpStatus = 
+  | 'SCHEDULED' 
+  | 'COMPLETED' 
+  | 'MISSED' 
+  | 'RESCHEDULED';
+
+export interface ActivityTimelineItem {
+  id: string;
+  organizationId: string;
+  leadId?: string;
+  customerId?: string;
+  opportunityId?: string;
+  type: 
+    | 'LEAD_CREATED' 
+    | 'LEAD_ASSIGNED' 
+    | 'CALL' 
+    | 'FOLLOW_UP' 
+    | 'REMARKS' 
+    | 'STATUS_CHANGE' 
+    | 'OPPORTUNITY_CREATED' 
+    | 'QUOTATION_CREATED';
+  title: string;
+  description: string;
+  metadata?: Record<string, any>;
+  performedBy: string; // User ID
+  performedByName: string; // User display name
+  createdAt: string; // ISO 8601 string
+}
 
 export interface Lead {
   id: string;
   organizationId: string;
-  leadNumber: string; // e.g. LD-24-00101
-  firstName: string;
-  lastName?: string;
+  leadNumber: string; // e.g. LD-2024-00101
   companyName?: string;
-  email?: string;
+  contactPerson: string;
   phone: string;
   altPhone?: string;
-  address: Address;
+  email?: string;
+  address: string;
+  city: string;
+  state: string;
+  pincode: string;
   source: LeadSource;
-  status: LeadStatus;
-  lostReason?: string;
+  productInterest: string;
+  requirement: string;
+  estimatedValue: number;
   assignedTo?: string; // userId
   assignedToName?: string;
+  temperature: LeadTemperature;
+  priority: LeadPriority;
+  status: LeadStatus;
+  createdDate: string; // ISO 8601
+  lastContactedDate?: string;
+  nextFollowUpDate?: string;
+  remarks?: string;
+  lostReason?: string;
 
-  // Embedded Configurable Solar Fields
+  // Embedded Solar Feasibility & DISCOM Configs
   discomDetails?: DiscomSiteDetails;
   technicalConfig?: Partial<SolarTechnicalConfig>;
   surveyDetails?: SiteSurveyDetails;
   regulatoryConfig?: RegulatoryAndSubsidyConfig;
 
+  // Links
   opportunityId?: string;
   customerId?: string;
-  lastContactedAt?: string;
-  nextFollowUpDate?: string;
+
+  // Audit
   createdAt: string;
   updatedAt: string;
   createdBy: string;
+  createdByName?: string;
+
+  // Embedded recent activities for quick timeline rendering
+  activities?: ActivityTimelineItem[];
 }
 
 export interface FollowUp {
   id: string;
   organizationId: string;
   leadId: string;
+  leadName?: string;
+  leadPhone?: string;
+  leadCompany?: string;
   assignedTo: string;
-  type: 'PHONE_CALL' | 'SITE_VISIT' | 'WHATSAPP' | 'EMAIL' | 'OFFICE_MEETING';
-  status: 'SCHEDULED' | 'COMPLETED' | 'MISSED' | 'CANCELLED';
-  scheduledAt: string;
+  assignedToName?: string;
+  type: FollowUpType;
+  status: FollowUpStatus;
+  scheduledAt: string; // ISO 8601 or Date string
   completedAt?: string;
-  notes?: string;
+  rescheduledTo?: string;
+  remarks?: string;
   outcome?: string;
   createdAt: string;
   updatedAt: string;
   createdBy: string;
 }
 
-export interface InstallationSite {
-  siteId: string;
-  siteName: string;
-  address: Address;
-  contactPerson: string;
-  contactPhone: string;
-  discomDetails?: DiscomSiteDetails;
-  technicalConfig?: SolarTechnicalConfig;
-  surveyDetails?: SiteSurveyDetails;
-  regulatoryConfig?: RegulatoryAndSubsidyConfig;
-}
-
 export interface Customer {
   id: string;
   organizationId: string;
-  customerNumber: string; // CUST-0021
-  name: string;
-  businessName?: string;
-  type: 'INDIVIDUAL' | 'ENTERPRISE' | 'INSTITUTION';
-  gstin?: string;
-  pan?: string;
+  customerNumber: string; // e.g. CUST-2024-001
+  name: string; // Customer / Company contact
+  companyName?: string;
+  contactPerson?: string;
   phone: string;
+  altPhone?: string;
   email?: string;
   billingAddress: Address;
-  installationSites: InstallationSite[];
-  balancePayable: number; // Aggregate outstanding
+  shippingAddress: Address;
+  gstin?: string;
+  pan?: string;
+  assignedEmployeeId?: string;
+  assignedEmployeeName?: string;
+  notes?: string;
+  leadId?: string;
   status: 'ACTIVE' | 'INACTIVE';
   createdAt: string;
   updatedAt: string;
@@ -116,19 +164,33 @@ export interface Customer {
 export interface Opportunity {
   id: string;
   organizationId: string;
-  opportunityNumber: string; // OPP-24-0042
-  leadId: string;
+  opportunityNumber: string; // e.g. OPP-2024-001
   customerId: string;
-  title: string;
-  capacityKw: number;
-  stage: OpportunityStage;
-  expectedValue: number;
+  customerName: string;
+  leadReference: string; // Lead Number / Lead ID
+  leadId: string;
+  estimatedValue: number;
+  products: string; // List/description of solar system / products
   expectedClosingDate: string;
-  assignedTo: string;
-  activeQuotationId?: string;
-  technicalConfig?: SolarTechnicalConfig;
-  regulatoryConfig?: RegulatoryAndSubsidyConfig;
+  assignedSalespersonId: string;
+  assignedSalespersonName: string;
+  stage: 'QUALIFICATION' | 'PROPOSAL' | 'NEGOTIATION' | 'WON' | 'LOST';
+  probability: number; // 0 - 100 percentage
+  remarks?: string;
   createdAt: string;
   updatedAt: string;
   createdBy: string;
 }
+
+export interface CRMDashboardStats {
+  totalLeads: number;
+  newLeads: number;
+  hotLeads: number;
+  followUpsToday: number;
+  overdueFollowUps: number;
+  openOpportunities: number;
+  wonLeads: number;
+  lostLeads: number;
+  conversionRate: number; // in percentage e.g. 24.5%
+}
+

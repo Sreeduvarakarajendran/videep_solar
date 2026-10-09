@@ -88,6 +88,13 @@ service cloud.firestore {
       allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_DELETE');
     }
 
+    match /activities/{activityId} {
+      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_VIEW');
+      allow create: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('CRM_CREATE') || hasPermission('CRM_EDIT'));
+      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && hasPermission('CRM_EDIT');
+      allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_DELETE');
+    }
+
     // 6. Quotations
     match /quotationTemplates/{templateId} {
       allow read: if isAuthenticated() && isTenantResource(resource);
