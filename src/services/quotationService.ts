@@ -514,7 +514,11 @@ export const quotationService = {
 
     // Idempotency check 2: Check if any sales order references this quotationId
     const soRef = collection(db, 'salesOrders');
-    const existingCheckQuery = query(soRef, where('quotationId', '==', quotationId));
+    const existingCheckQuery = query(
+      soRef, 
+      where('organizationId', '==', quotation.organizationId), 
+      where('quotationId', '==', quotationId)
+    );
     const existingSnap = await getDocs(existingCheckQuery);
     if (!existingSnap.empty) {
       const existingDoc = existingSnap.docs[0].data() as SalesOrder;

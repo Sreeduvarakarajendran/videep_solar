@@ -7,16 +7,22 @@ service cloud.firestore {
       return request.auth != null;
     }
     
-    // Retrieves orgId from custom claims or user token
+    // Retrieves orgId from custom claims or user profile document fallback
     function getUserOrgId() {
-      return request.auth.token.orgId;
+      return ('orgId' in request.auth.token && request.auth.token.orgId != null)
+        ? request.auth.token.orgId
+        : (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.organizationId
+            : null);
     }
     
-    // Permission-based RBAC verification
+    // Permission-based RBAC verification (claims or user profile document fallback)
     function hasPermission(permission) {
       return isAuthenticated() && (
-        permission in request.auth.token.permissions || 
-        request.auth.token.role == 'ADMIN'
+        ('permissions' in request.auth.token && permission in request.auth.token.permissions) || 
+        ('role' in request.auth.token && request.auth.token.role == 'ADMIN') ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN')
       );
     }
     
@@ -112,9 +118,15 @@ service cloud.firestore {
 
     // 7. Sales Orders
     match /salesOrders/{soId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('SALES_ORDER_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('SALES_ORDER_CREATE');
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && hasPermission('SALES_ORDER_CREATE');
+      allow read: if isAuthenticated() && isTenantResource(resource) && (
+        hasPermission('SALES_ORDER_VIEW') || hasPermission('QUOTATION_VIEW') || hasPermission('QUOTATION_CREATE')
+      );
+      allow create: if isAuthenticated() && incomingMatchesTenant() && (
+        hasPermission('SALES_ORDER_CREATE') || hasPermission('QUOTATION_CREATE')
+      );
+      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (
+        hasPermission('SALES_ORDER_CREATE') || hasPermission('QUOTATION_CREATE')
+      );
       allow delete: if false;
     }
 
@@ -200,8 +212,8 @@ service cloud.firestore {
 
     // 11. Document Sequences (Atomic counters)
     match /documentSequences/{seqId} {
-      allow read, update: if isAuthenticated() && incomingMatchesTenant();
-      allow create: if isAuthenticated() && incomingMatchesTenant();
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() && incomingMatchesTenant();
       allow delete: if false;
     }
 
