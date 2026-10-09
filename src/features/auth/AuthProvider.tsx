@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUIStore } from '@/stores/useUIStore';
@@ -69,18 +69,71 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
         } else {
-          // New/unprovisioned user fallback
-          setProfile({
+          // Auto-provision initial Admin & Organization profile in Firestore
+          const defaultOrgId = 'org_videep_solar_main';
+          const defaultOrg: Organization = {
+            id: defaultOrgId,
+            name: 'Videep Solar Systems',
+            legalName: 'Videep Solar Systems Private Limited',
+            gstin: '24AAACV1234F1Z8',
+            pan: 'AAACV1234F',
+            email: firebaseUser.email || 'info@videepsolar.com',
+            phone: '+91 98250 12345',
+            address: {
+              street: 'Videep Solar House, Ring Road',
+              city: 'Surat',
+              state: 'Gujarat',
+              pincode: '395002',
+              country: 'India',
+            },
+            bankAccounts: [
+              {
+                id: 'bank_primary',
+                bankName: 'HDFC Bank',
+                accountNumber: '50200012345678',
+                ifscCode: 'HDFC0001234',
+                branch: 'Surat Main Branch',
+                isPrimary: true,
+              },
+            ],
+            subscription: {
+              plan: 'ENTERPRISE',
+              status: 'ACTIVE',
+              maxUsers: 50,
+              validUntil: '2030-12-31',
+            },
+            settings: {
+              currency: 'INR',
+              fiscalYearStartMonth: 4,
+              solarSplitTaxEnabled: true,
+              defaultStateCode: '24',
+            },
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            createdBy: firebaseUser.uid,
+          };
+
+          const defaultProfile: UserProfile = {
             id: firebaseUser.uid,
-            organizationId: 'org_videep_solar_demo',
-            email: firebaseUser.email || '',
-            displayName: firebaseUser.displayName || 'Videep Solar Staff',
+            organizationId: defaultOrgId,
+            email: firebaseUser.email || 'admin@videepsolar.com',
+            displayName: firebaseUser.displayName || (firebaseUser.email?.split('@')[0] ?? 'Admin User'),
             roleId: 'role_admin',
             role: 'ADMIN',
             status: 'ACTIVE',
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
-          });
+          };
+
+          try {
+            await setDoc(doc(db, 'organizations', defaultOrgId), defaultOrg, { merge: true });
+            await setDoc(userDocRef, defaultProfile, { merge: true });
+          } catch (writeErr) {
+            console.warn('Could not write initial setup to Firestore:', writeErr);
+          }
+
+          setProfile(defaultProfile);
+          setOrganization(defaultOrg);
         }
       } catch (err: unknown) {
         console.error('Error hydrating auth state:', err);
