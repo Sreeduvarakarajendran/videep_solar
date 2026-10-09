@@ -9,8 +9,8 @@ import {
   where, 
   runTransaction
 } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
-import { 
+import { db } from '../lib/firebase';
+import type { 
   Lead, 
   LeadStatus, 
   LeadTemperature, 
@@ -21,7 +21,7 @@ import {
   Opportunity, 
   ActivityTimelineItem, 
   CRMDashboardStats 
-} from '@/types';
+} from '../types';
 
 export interface CreateLeadInput {
   organizationId: string;
@@ -61,6 +61,23 @@ export interface CreateFollowUpInput {
   type: FollowUp['type'];
   scheduledAt: string;
   remarks?: string;
+}
+
+/**
+ * Strips undefined properties recursively so Firestore does not reject documents
+ */
+function sanitizeData<T extends Record<string, any>>(obj: T): T {
+  const clean: any = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (val !== undefined) {
+      if (val !== null && typeof val === 'object' && !Array.isArray(val) && !(val instanceof Date)) {
+        clean[key] = sanitizeData(val);
+      } else {
+        clean[key] = val;
+      }
+    }
+  }
+  return clean;
 }
 
 export const crmService = {
@@ -180,12 +197,12 @@ export const crmService = {
       activities,
     };
 
-    await setDoc(leadRef, lead);
+    await setDoc(leadRef, sanitizeData(lead));
 
     // Also persist initial activity in top-level activities collection for multi-entity reporting
     try {
       const actRef = doc(db, 'activities', initialActivity.id);
-      await setDoc(actRef, initialActivity);
+      await setDoc(actRef, sanitizeData(initialActivity));
     } catch {
       // Activity persistence in top-level collection is non-blocking
     }
@@ -228,10 +245,10 @@ export const crmService = {
     const docRef = doc(db, 'leads', leadId);
     const now = new Date().toISOString();
 
-    await updateDoc(docRef, {
+    await updateDoc(docRef, sanitizeData({
       ...updates,
       updatedAt: now,
-    });
+    }));
 
     // If remarks or important fields were modified, log an activity
     if (updates.remarks) {
@@ -317,7 +334,7 @@ export const crmService = {
       updates.opportunityId = opportunityResult.id;
     }
 
-    await updateDoc(doc(db, 'leads', leadId), updates);
+    await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
 
     // Record status change activity
     await this.addLeadActivity(leadId, lead.organizationId, {
@@ -388,7 +405,7 @@ export const crmService = {
         createdBy: user.uid,
       };
 
-      await setDoc(custRef, customer);
+      await setDoc(custRef, sanitizeData(customer));
     }
 
     // 2. Create Opportunity
@@ -419,7 +436,7 @@ export const crmService = {
       createdBy: user.uid,
     };
 
-    await setDoc(oppRef, opportunity);
+    await setDoc(oppRef, sanitizeData(opportunity));
 
     // Record Opportunity Created Activity
     await this.addLeadActivity(lead.id, lead.organizationId, {
@@ -511,7 +528,7 @@ export const crmService = {
 
     // 2. Persist to top-level activities collection
     try {
-      await setDoc(doc(db, 'activities', activityId), activity);
+      await setDoc(doc(db, 'activities', activityId), sanitizeData(activity));
     } catch {
       // Non-blocking
     }
@@ -552,7 +569,7 @@ export const crmService = {
       createdBy: user.uid,
     };
 
-    await setDoc(fuRef, followUp);
+    await setDoc(fuRef, sanitizeData(followUp));
 
     // Update lead's nextFollowUpDate and lastContactedDate
     try {
@@ -607,7 +624,7 @@ export const crmService = {
       updates.remarks = fu.remarks ? `${fu.remarks} | ${remarks}` : remarks;
     }
 
-    await updateDoc(fuRef, updates);
+    await updateDoc(fuRef, sanitizeData(updates));
 
     // Log activity on the parent lead
     if (fu.leadId) {
@@ -729,7 +746,7 @@ export const crmService = {
       createdBy: user.uid,
     };
 
-    await setDoc(custRef, customer);
+    await setDoc(custRef, sanitizeData(customer));
     return customer;
   },
 
@@ -738,10 +755,10 @@ export const crmService = {
    */
   async updateCustomer(customerId: string, updates: Partial<Customer>): Promise<void> {
     const docRef = doc(db, 'customers', customerId);
-    await updateDoc(docRef, {
+    await updateDoc(docRef, sanitizeData({
       ...updates,
       updatedAt: new Date().toISOString(),
-    });
+    }));
   },
 
   // =========================================================================
@@ -765,10 +782,10 @@ export const crmService = {
    */
   async updateOpportunity(oppId: string, updates: Partial<Opportunity>): Promise<void> {
     const docRef = doc(db, 'opportunities', oppId);
-    await updateDoc(docRef, {
+    await updateDoc(docRef, sanitizeData({
       ...updates,
       updatedAt: new Date().toISOString(),
-    });
+    }));
   },
 
   // =========================================================================

@@ -10,7 +10,7 @@
     "build:renderer": "tsc && vite build",
     "build:win": "npm run build:renderer && electron-builder --win",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types scripts/test-rbac.ts"
+    "test": "node --experimental-strip-types scripts/test-rbac.ts && node --experimental-strip-types scripts/test-crm-flow-comprehensive.ts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.1",

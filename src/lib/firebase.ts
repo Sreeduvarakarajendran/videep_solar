@@ -11,16 +11,27 @@ import {
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 
+// Environment helper supporting both Vite import.meta.env and Node.js process.env
+const getEnvVar = (key: string, fallback: string = ''): string => {
+  try {
+    if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env[key]) {
+      return import.meta.env[key];
+    }
+  } catch {
+    // ignore
+  }
+  return (typeof process !== 'undefined' && process.env && process.env[key]) || fallback;
+};
+
 // Firebase client configuration
-// In production, these are injected via Vite environment variables (.env)
 export const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyFakeKeyForLocalDevVideepSolar",
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "videep-solar.firebaseapp.com",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "videep-solar",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "videep-solar.appspot.com",
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "1234567890",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:1234567890:web:abcdef123456",
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || undefined,
+  apiKey: getEnvVar("VITE_FIREBASE_API_KEY", "AIzaSyAUMsZ4G-cEsV2cK64mp9F455S48bB1pFA"),
+  authDomain: getEnvVar("VITE_FIREBASE_AUTH_DOMAIN", "videep-solar.firebaseapp.com"),
+  projectId: getEnvVar("VITE_FIREBASE_PROJECT_ID", "videep-solar"),
+  storageBucket: getEnvVar("VITE_FIREBASE_STORAGE_BUCKET", "videep-solar.firebasestorage.app"),
+  messagingSenderId: getEnvVar("VITE_FIREBASE_MESSAGING_SENDER_ID", "882310689378"),
+  appId: getEnvVar("VITE_FIREBASE_APP_ID", "1:882310689378:web:45b35bf9bc434d18bc173b"),
+  measurementId: getEnvVar("VITE_FIREBASE_MEASUREMENT_ID", "G-ESRRGZE0QX") || undefined,
 };
 
 // Initialize Firebase App Singleton
@@ -36,6 +47,7 @@ try {
     localCache: persistentLocalCache({
       tabManager: persistentMultipleTabManager(),
     }),
+    ignoreUndefinedProperties: true,
   });
 } catch {
   // Fallback if multiple initializations occur during hot reload
@@ -47,7 +59,7 @@ export const storage = getStorage(app);
 export const functions = getFunctions(app, 'asia-south1'); // Default to Mumbai region for low latency
 
 // Optional Emulator connectivity for local testing
-if (import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true') {
+if (getEnvVar('VITE_USE_FIREBASE_EMULATORS') === 'true') {
   connectAuthEmulator(auth, 'http://localhost:9099');
   connectFirestoreEmulator(db, 'localhost', 8080);
   connectStorageEmulator(storage, 'localhost', 9199);
