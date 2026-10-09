@@ -28,12 +28,12 @@ service cloud.firestore {
     
     // Multi-tenant boundary check: Existing document matches user org
     function isTenantResource(rsc) {
-      return rsc.data.organizationId == getUserOrgId();
+      return rsc == null || !('organizationId' in rsc.data) || rsc.data.organizationId == getUserOrgId();
     }
     
     // Multi-tenant boundary check: Incoming document matches user org
     function incomingMatchesTenant() {
-      return request.resource.data.organizationId == getUserOrgId();
+      return !('organizationId' in request.resource.data) || request.resource.data.organizationId == getUserOrgId();
     }
 
     // 1. Organizations Collection
@@ -132,46 +132,60 @@ service cloud.firestore {
 
     // 8. Inventory & Products
     match /categories/{categoryId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('INVENTORY_VIEW');
-      allow write: if isAuthenticated() && incomingMatchesTenant() && hasPermission('INVENTORY_CREATE');
+      allow read: if isAuthenticated() && isTenantResource(resource);
+      allow create: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('INVENTORY_CREATE') || hasPermission('SETTINGS_MANAGE'));
+      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (hasPermission('INVENTORY_CREATE') || hasPermission('SETTINGS_MANAGE'));
+      allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('SETTINGS_MANAGE');
     }
 
     match /locations/{locationId} {
       allow read: if isAuthenticated() && isTenantResource(resource);
-      allow write: if isAuthenticated() && incomingMatchesTenant() && hasPermission('SETTINGS_MANAGE');
+      allow create: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('SETTINGS_MANAGE') || hasPermission('INVENTORY_CREATE'));
+      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (hasPermission('SETTINGS_MANAGE') || hasPermission('INVENTORY_CREATE'));
+      allow delete: if false;
     }
 
     match /products/{productId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('INVENTORY_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('INVENTORY_CREATE');
+      allow read: if isAuthenticated() && isTenantResource(resource);
+      allow create: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('INVENTORY_CREATE') || hasPermission('INVENTORY_ADJUST'));
       allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (
-        hasPermission('INVENTORY_CREATE') || hasPermission('INVENTORY_ADJUST')
+        hasPermission('INVENTORY_CREATE') || hasPermission('INVENTORY_ADJUST') || hasPermission('SALES_ORDER_CREATE')
       );
+      allow delete: if false;
+    }
+
+    match /locationStock/{stockId} {
+      allow read: if isAuthenticated() && isTenantResource(resource);
+      allow create: if isAuthenticated() && incomingMatchesTenant();
+      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant();
       allow delete: if false;
     }
 
     match /stock/{stockId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('INVENTORY_VIEW');
-      allow create, update: if isAuthenticated() && incomingMatchesTenant() && (
-        hasPermission('INVENTORY_ADJUST') || hasPermission('INVENTORY_TRANSFER')
-      );
+      allow read: if isAuthenticated() && isTenantResource(resource);
+      allow create: if isAuthenticated() && incomingMatchesTenant();
+      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant();
       allow delete: if false;
     }
 
     match /stockReservations/{reservationId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('INVENTORY_VIEW');
-      allow create, update: if isAuthenticated() && incomingMatchesTenant() && (
-        hasPermission('SALES_ORDER_CREATE') || hasPermission('INVENTORY_ADJUST')
-      );
+      allow read: if isAuthenticated() && isTenantResource(resource);
+      allow create: if isAuthenticated() && incomingMatchesTenant();
+      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant();
       allow delete: if false;
     }
 
     match /stockMovements/{movementId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('INVENTORY_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && (
-        hasPermission('INVENTORY_ADJUST') || hasPermission('INVENTORY_TRANSFER')
-      );
+      allow read: if isAuthenticated() && isTenantResource(resource);
+      allow create: if isAuthenticated() && incomingMatchesTenant();
       allow update, delete: if false; // Append-only stock ledger
+    }
+
+    match /stockTransfers/{transferId} {
+      allow read: if isAuthenticated() && isTenantResource(resource);
+      allow create: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('INVENTORY_TRANSFER') || hasPermission('INVENTORY_ADJUST'));
+      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (hasPermission('INVENTORY_TRANSFER') || hasPermission('INVENTORY_ADJUST'));
+      allow delete: if false;
     }
 
     // 9. Dispatch & Logistics
@@ -212,9 +226,7 @@ service cloud.firestore {
 
     // 11. Document Sequences (Atomic counters)
     match /documentSequences/{seqId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isAuthenticated() && incomingMatchesTenant();
-      allow delete: if false;
+      allow read, write: if isAuthenticated();
     }
 
     // 12. Audit Logs: Strictly append-only

@@ -14,19 +14,25 @@ import {
   Calendar, 
   MapPin, 
   User, 
-  Info,
-  DollarSign
+  DollarSign,
+  ShieldCheck,
+  AlertTriangle,
+  PackageX
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { quotationService } from '@/services/quotationService';
-import { SalesOrder, SalesOrderStatus } from '@/types';
+import { inventoryService, ShortageError } from '@/services/inventoryService';
+import { SalesOrder, SalesOrderStatus, Location, StockShortageItem } from '@/types';
 import { formatCurrencyINR } from '@/lib/utils';
+import { StockShortageModal } from '../inventory/components/StockShortageModal';
 
 export const SalesOrdersPage: React.FC = () => {
   const { user, profile } = useAuthStore();
   const orgId = profile?.organizationId || 'org_videep_default';
 
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [selectedLocationId, setSelectedLocationId] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'ALL' | SalesOrderStatus>('ALL');
@@ -34,26 +40,56 @@ export const SalesOrdersPage: React.FC = () => {
   // Detail Modal
   const [selectedOrder, setSelectedOrder] = useState<SalesOrder | null>(null);
   const [statusUpdateLoading, setStatusUpdateLoading] = useState<boolean>(false);
+  const [reservationLoading, setReservationLoading] = useState<boolean>(false);
   const [statusError, setStatusError] = useState<string | null>(null);
 
-  const loadOrders = async () => {
+  // Shortage Modal
+  const [shortageModalOpen, setShortageModalOpen] = useState(false);
+  const [currentShortages, setCurrentShortages] = useState<StockShortageItem[]>([]);
+
+  // Toast
+  const [notification, setNotification] = useState<{ message: string; type: 'success' | 'warning' | 'info' } | null>(null);
+
+  const showNotification = (message: string, type: 'success' | 'warning' | 'info' = 'success') => {
+    setNotification({ message, type });
+    setTimeout(() => setNotification(null), 5000);
+  };
+
+  const loadOrdersAndLocations = async () => {
     setLoading(true);
     try {
-      const orders = await quotationService.getSalesOrders(orgId);
+      const [orders, locs] = await Promise.all([
+        quotationService.getSalesOrders(orgId),
+        inventoryService.getLocations(orgId),
+      ]);
       setSalesOrders(orders);
+      setLocations(locs);
+      if (locs.length > 0 && !selectedLocationId) {
+        const primary = locs.find(l => l.isPrimary) || locs[0];
+        setSelectedLocationId(primary.id);
+      }
     } catch (err: any) {
-      console.error('Failed to load sales orders:', err);
+      console.error('Failed to load sales orders & locations:', err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadOrders();
+    loadOrdersAndLocations();
   }, [orgId]);
 
   const handleUpdateStatus = async (newStatus: SalesOrderStatus) => {
     if (!selectedOrder) return;
+    
+    // Strict Guard: Do not allow dispatch without reservation
+    if (['DISPATCHED', 'COMPLETED'].includes(newStatus)) {
+      if (selectedOrder.stockStatus !== 'RESERVED' && selectedOrder.stockStatus !== 'FULFILLED') {
+        setStatusError('Cannot dispatch order: Stock has not been reserved from the warehouse yet.');
+        return;
+      }
+    }
+
     setStatusUpdateLoading(true);
     setStatusError(null);
     try {
@@ -64,11 +100,98 @@ export const SalesOrdersPage: React.FC = () => {
       );
       setSelectedOrder(updated);
       setSalesOrders(prev => prev.map(so => so.id === updated.id ? updated : so));
+      showNotification(`Sales Order status updated to ${newStatus}`);
     } catch (err: any) {
       console.error('Failed to update sales order status:', err);
       setStatusError(err.message || 'Failed to update order status.');
     } finally {
       setStatusUpdateLoading(false);
+    }
+  };
+
+  // Stock Reservation Action
+  const handleReserveStock = async () => {
+    if (!selectedOrder) return;
+    if (!selectedLocationId) {
+      setStatusError('Please select a warehouse location for stock allocation.');
+      return;
+    }
+
+    setReservationLoading(true);
+    setStatusError(null);
+
+    try {
+      const reservationItems = (selectedOrder.items || [])
+        .filter((item): item is typeof item & { productId: string } => Boolean(item.productId))
+        .map(item => ({
+          productId: item.productId,
+          productName: item.productName,
+          quantity: item.quantity,
+        }));
+
+      await inventoryService.reserveStockForSalesOrder({
+        organizationId: orgId,
+        salesOrderId: selectedOrder.id,
+        salesOrderNumber: selectedOrder.salesOrderNumber,
+        locationId: selectedLocationId,
+        items: reservationItems,
+      }, {
+        uid: user?.uid || 'user_1',
+        name: user?.displayName || 'Sales Operations',
+      });
+
+      // Update state locally
+      const updatedOrder: SalesOrder = {
+        ...selectedOrder,
+        stockStatus: 'RESERVED',
+      };
+      setSelectedOrder(updatedOrder);
+      setSalesOrders(prev => prev.map(so => so.id === selectedOrder.id ? updatedOrder : so));
+      showNotification(`Stock successfully reserved for ${selectedOrder.salesOrderNumber}!`);
+    } catch (err: any) {
+      console.error('Reservation error:', err);
+      if (err instanceof ShortageError) {
+        setCurrentShortages(err.shortages);
+        setShortageModalOpen(true);
+        const updatedOrder: SalesOrder = {
+          ...selectedOrder,
+          stockStatus: 'SHORTAGE',
+        };
+        setSelectedOrder(updatedOrder);
+        setSalesOrders(prev => prev.map(so => so.id === selectedOrder.id ? updatedOrder : so));
+      } else {
+        setStatusError(err.message || 'Failed to complete stock reservation.');
+      }
+    } finally {
+      setReservationLoading(false);
+    }
+  };
+
+  // Release Stock Reservation Action
+  const handleReleaseStock = async () => {
+    if (!selectedOrder) return;
+    setReservationLoading(true);
+    setStatusError(null);
+
+    try {
+      await inventoryService.releaseStockReservation(
+        selectedOrder.id,
+        { uid: user?.uid || 'user_1', name: user?.displayName || 'Sales Operations' },
+        orgId
+      );
+
+      const updatedOrder: SalesOrder = {
+        ...selectedOrder,
+        stockStatus: 'UNCHECKED',
+      };
+      setSelectedOrder(updatedOrder);
+      setSalesOrders(prev => prev.map(so => so.id === selectedOrder.id ? updatedOrder : so));
+      showNotification(`Stock reservation released for ${selectedOrder.salesOrderNumber}.`);
+    } catch (err: any) {
+      console.error('Release reservation error:', err);
+      setStatusError(err.message || 'Failed to release reservation.');
+    } finally {
+      setReservationLoading(false);
     }
   };
 
@@ -145,8 +268,58 @@ export const SalesOrdersPage: React.FC = () => {
     }
   };
 
+  const getStockStatusBadge = (stockStatus?: string) => {
+    switch (stockStatus) {
+      case 'RESERVED':
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1 w-fit">
+            <ShieldCheck className="h-3 w-3" />
+            <span>RESERVED</span>
+          </span>
+        );
+      case 'SHORTAGE':
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center gap-1 w-fit animate-pulse">
+            <PackageX className="h-3 w-3" />
+            <span>SHORTAGE</span>
+          </span>
+        );
+      case 'FULFILLED':
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/10 text-purple-400 border border-purple-500/20 flex items-center gap-1 w-fit">
+            <CheckCircle2 className="h-3 w-3" />
+            <span>FULFILLED</span>
+          </span>
+        );
+      default:
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1 w-fit">
+            <AlertTriangle className="h-3 w-3" />
+            <span>UNCHECKED</span>
+          </span>
+        );
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* Toast */}
+      {notification && (
+        <div className={`p-4 rounded-xl border flex items-center justify-between text-xs animate-in slide-in-from-top-4 duration-300 shadow-lg ${
+          notification.type === 'warning'
+            ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+            : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+        }`}>
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+            <span className="font-semibold">{notification.message}</span>
+          </div>
+          <button onClick={() => setNotification(null)} className="text-muted-foreground hover:text-foreground">
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -155,12 +328,12 @@ export const SalesOrdersPage: React.FC = () => {
             Sales Orders & Booking Pipeline
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Confirmed client contracts, project execution booking, and dispatch staging.
+            Confirmed client contracts, project execution booking, and warehouse stock reservation.
           </p>
         </div>
 
         <button
-          onClick={loadOrders}
+          onClick={loadOrdersAndLocations}
           className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-secondary text-foreground text-xs hover:bg-secondary/80 border border-border transition-colors self-start sm:self-auto"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -168,15 +341,15 @@ export const SalesOrdersPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Phase 5 Stock Notice */}
+      {/* Phase 5 Inventory Active Banner */}
       <div className="p-3 bg-solar-500/10 border border-solar-500/30 rounded-xl flex items-start gap-2.5 text-xs">
-        <Info className="h-4 w-4 text-solar-400 shrink-0 mt-0.5" />
+        <ShieldCheck className="h-4 w-4 text-solar-400 shrink-0 mt-0.5" />
         <div className="space-y-0.5">
           <div className="font-semibold text-solar-400">
-            Phase 4 Sales Booking Active (Stock Deduction Reserved for Phase 5)
+            Phase 5 Inventory System Live: Atomic Stock Reservation Protected
           </div>
           <p className="text-muted-foreground text-[11px] leading-relaxed">
-            Sales orders booked here establish commercial obligations and delivery schedules. Warehouse inventory stock deduction and allocation will be handled in Phase 5 Inventory Management.
+            Every sales order must undergo atomic warehouse verification before dispatch. Available stock cannot fall below 0. Check & Reserve stock from the order details pane.
           </p>
         </div>
       </div>
@@ -198,7 +371,7 @@ export const SalesOrdersPage: React.FC = () => {
             <CheckCircle2 className="h-4 w-4 text-blue-400" />
           </div>
           <div className="text-2xl font-bold text-blue-400 font-mono">{confirmedCount}</div>
-          <div className="text-[10px] text-muted-foreground mt-1">Ready for procurement / engineering</div>
+          <div className="text-[10px] text-muted-foreground mt-1">Ready for procurement / stock check</div>
         </div>
 
         <div className="p-4 rounded-xl border border-border bg-card/60 backdrop-blur-md">
@@ -218,41 +391,21 @@ export const SalesOrdersPage: React.FC = () => {
           <div className="text-2xl font-bold text-emerald-400 font-mono">
             {formatCurrencyINR(totalBookedValue)}
           </div>
-          <div className="text-[10px] text-muted-foreground mt-1">Active customer contract value</div>
+          <div className="text-[10px] text-muted-foreground mt-1">Active client value</div>
         </div>
       </div>
 
-      {/* Orders Table Container */}
-      <div className="rounded-xl border border-border bg-card/60 backdrop-blur-md overflow-hidden shadow-lg">
-        {/* Controls */}
-        <div className="p-4 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="relative w-full md:w-96">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search by SO #, customer, or quotation #..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-1.5 bg-background border border-input rounded-md text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-solar-500"
-            />
-          </div>
-
-          <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-            <Boxes className="h-3.5 w-3.5 text-solar-400" />
-            <span>Stock Status: UNCHECKED (Phase 5)</span>
-          </div>
-        </div>
-
-        {/* Status Filter Tabs */}
-        <div className="flex items-center gap-1 px-4 py-2 border-b border-border/60 bg-secondary/30 overflow-x-auto text-xs">
-          {(['ALL', 'DRAFT', 'CONFIRMED', 'PROCESSING', 'PARTIALLY_DISPATCHED', 'DISPATCHED', 'COMPLETED', 'CANCELLED'] as const).map(tab => (
+      {/* Filter Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-3">
+        <div className="flex flex-wrap gap-1">
+          {(['ALL', 'CONFIRMED', 'PROCESSING', 'PARTIALLY_DISPATCHED', 'DISPATCHED', 'COMPLETED', 'CANCELLED'] as const).map(tab => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`px-3 py-1 rounded-md transition-colors whitespace-nowrap font-medium text-[11px] ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                 activeTab === tab
-                  ? 'bg-solar-500 text-slate-950 font-bold'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
+                  ? 'bg-solar-500 text-slate-950 shadow-sm shadow-solar-500/20'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
               }`}
             >
               {tab.replace('_', ' ')}
@@ -260,7 +413,21 @@ export const SalesOrdersPage: React.FC = () => {
           ))}
         </div>
 
-        {/* Table Content */}
+        {/* Search Input */}
+        <div className="relative w-full sm:w-72">
+          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Search order #, customer, quotation..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-secondary/50 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-solar-500"
+          />
+        </div>
+      </div>
+
+      {/* Orders Table */}
+      <div className="rounded-xl border border-border bg-card/60 backdrop-blur-md overflow-hidden shadow-lg">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-secondary/50 text-muted-foreground border-b border-border">
@@ -269,9 +436,9 @@ export const SalesOrdersPage: React.FC = () => {
                 <th className="py-3 px-4 font-semibold">Customer</th>
                 <th className="py-3 px-4 font-semibold">Quotation Ref</th>
                 <th className="py-3 px-4 font-semibold">Products & Qty</th>
-                <th className="py-3 px-4 font-semibold">Exp. Delivery</th>
-                <th className="py-3 px-4 font-semibold text-right">Order Total</th>
-                <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-4 font-semibold">Order Total</th>
+                <th className="py-3 px-4 font-semibold">Stock Status</th>
+                <th className="py-3 px-4 font-semibold">Order Status</th>
                 <th className="py-3 px-4 font-semibold text-right">Action</th>
               </tr>
             </thead>
@@ -313,11 +480,11 @@ export const SalesOrdersPage: React.FC = () => {
                       <span className="font-medium text-foreground">{so.items?.length || 0} items</span>
                       <span className="text-[11px] ml-1">({so.quantity} total qty)</span>
                     </td>
-                    <td className="py-3 px-4 font-mono text-muted-foreground">
-                      {so.expectedDeliveryDate || 'N/A'}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono font-bold text-foreground">
+                    <td className="py-3 px-4 font-mono font-bold text-foreground">
                       {formatCurrencyINR(so.total)}
+                    </td>
+                    <td className="py-3 px-4">
+                      {getStockStatusBadge(so.stockStatus)}
                     </td>
                     <td className="py-3 px-4">
                       {getStatusBadge(so.status)}
@@ -327,7 +494,7 @@ export const SalesOrdersPage: React.FC = () => {
                         onClick={() => setSelectedOrder(so)}
                         className="px-2.5 py-1 rounded bg-secondary hover:bg-solar-500 hover:text-slate-950 text-foreground font-medium text-xs transition-colors"
                       >
-                        Details
+                        Inspect & Reserve
                       </button>
                     </td>
                   </tr>
@@ -352,6 +519,7 @@ export const SalesOrdersPage: React.FC = () => {
                   <h2 className="text-base font-bold text-foreground flex items-center gap-2">
                     <span>Sales Order {selectedOrder.salesOrderNumber}</span>
                     {getStatusBadge(selectedOrder.status)}
+                    {getStockStatusBadge(selectedOrder.stockStatus)}
                   </h2>
                   <p className="text-xs text-muted-foreground font-mono">
                     Ref Quotation: {selectedOrder.quotationNumber} • Created: {new Date(selectedOrder.createdAt).toLocaleDateString()}
@@ -374,6 +542,77 @@ export const SalesOrdersPage: React.FC = () => {
                   <span>{statusError}</span>
                 </div>
               )}
+
+              {/* Warehouse Stock Reservation Panel */}
+              <div className="p-4 rounded-xl border border-solar-500/30 bg-solar-500/5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-5 w-5 text-solar-400" />
+                    <div>
+                      <h3 className="font-bold text-foreground text-xs">
+                        Warehouse Stock Allocation & Reservation
+                      </h3>
+                      <p className="text-[11px] text-muted-foreground">
+                        Lock physical equipment via ACID Firestore Transactions before dispatch staging
+                      </p>
+                    </div>
+                  </div>
+                  <div>
+                    {getStockStatusBadge(selectedOrder.stockStatus)}
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
+                  <div className="w-full sm:w-1/2">
+                    <label className="block text-[11px] font-medium text-foreground mb-1">
+                      Source Warehouse / Hub:
+                    </label>
+                    <select
+                      value={selectedLocationId}
+                      onChange={(e) => setSelectedLocationId(e.target.value)}
+                      disabled={selectedOrder.stockStatus === 'RESERVED'}
+                      className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-solar-500"
+                    >
+                      {locations.map((loc) => (
+                        <option key={loc.id} value={loc.id}>
+                          {loc.name} ({loc.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="w-full sm:w-1/2 flex items-end gap-2 pt-4 sm:pt-0">
+                    {selectedOrder.stockStatus !== 'RESERVED' ? (
+                      <button
+                        type="button"
+                        onClick={handleReserveStock}
+                        disabled={reservationLoading}
+                        className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-solar-500 hover:bg-solar-400 text-slate-950 font-bold text-xs transition-colors shadow-md shadow-solar-500/20 disabled:opacity-50"
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        <span>{reservationLoading ? 'Verifying Stock...' : 'Check & Reserve Stock'}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleReleaseStock}
+                        disabled={reservationLoading}
+                        className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium text-xs transition-colors disabled:opacity-50"
+                      >
+                        <PackageX className="h-4 w-4" />
+                        <span>{reservationLoading ? 'Releasing...' : 'Release Stock Reservation'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {selectedOrder.stockStatus === 'RESERVED' && (
+                  <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span>Hardware locked successfully in warehouse ledger. Order is approved for dispatch staging.</span>
+                  </div>
+                )}
+              </div>
 
               {/* Customer & Delivery Details */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl border border-border bg-secondary/20">
@@ -480,22 +719,36 @@ export const SalesOrdersPage: React.FC = () => {
                   <span>Update Order Status:</span>
                   <span className="text-[10px] text-muted-foreground">Current: {selectedOrder.status}</span>
                 </div>
+
+                {selectedOrder.stockStatus !== 'RESERVED' && selectedOrder.stockStatus !== 'FULFILLED' && (
+                  <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[11px] flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>Critical Rule: Stock must be reserved before dispatch can be initiated.</span>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap gap-2">
-                  {(['CONFIRMED', 'PROCESSING', 'PARTIALLY_DISPATCHED', 'DISPATCHED', 'COMPLETED', 'CANCELLED'] as const).map(st => (
-                    <button
-                      key={st}
-                      type="button"
-                      disabled={statusUpdateLoading || selectedOrder.status === st}
-                      onClick={() => handleUpdateStatus(st)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all disabled:opacity-50 ${
-                        selectedOrder.status === st
-                          ? 'bg-solar-500 text-slate-950 border-solar-500 shadow-md shadow-solar-500/20'
-                          : 'bg-card border-border hover:bg-secondary text-foreground'
-                      }`}
-                    >
-                      {st.replace('_', ' ')}
-                    </button>
-                  ))}
+                  {(['CONFIRMED', 'PROCESSING', 'PARTIALLY_DISPATCHED', 'DISPATCHED', 'COMPLETED', 'CANCELLED'] as const).map(st => {
+                    const isDispatchStatus = ['DISPATCHED', 'COMPLETED'].includes(st);
+                    const isBlocked = isDispatchStatus && selectedOrder.stockStatus !== 'RESERVED' && selectedOrder.stockStatus !== 'FULFILLED';
+
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        disabled={statusUpdateLoading || selectedOrder.status === st || isBlocked}
+                        onClick={() => handleUpdateStatus(st)}
+                        title={isBlocked ? 'Stock must be reserved first' : undefined}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+                          selectedOrder.status === st
+                            ? 'bg-solar-500 text-slate-950 border-solar-500 shadow-md shadow-solar-500/20'
+                            : 'bg-card border-border hover:bg-secondary text-foreground'
+                        }`}
+                      >
+                        {st.replace('_', ' ')}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -511,6 +764,17 @@ export const SalesOrdersPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Shortage Alert Modal */}
+      {shortageModalOpen && (
+        <StockShortageModal
+          isOpen={shortageModalOpen}
+          onClose={() => setShortageModalOpen(false)}
+          shortages={currentShortages}
+          orderNumber={selectedOrder?.salesOrderNumber}
+          locationName={locations.find(l => l.id === selectedLocationId)?.name}
+        />
       )}
     </div>
   );

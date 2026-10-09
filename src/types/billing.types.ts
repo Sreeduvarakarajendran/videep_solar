@@ -176,7 +176,7 @@ export interface SalesOrder {
   assignedSalespersonName: string;
   remarks?: string;
   status: SalesOrderStatus;
-  stockStatus: 'UNCHECKED' | 'RESERVED' | 'PARTIALLY_RESERVED' | 'FULFILLED';
+  stockStatus: 'UNCHECKED' | 'RESERVED' | 'PARTIALLY_RESERVED' | 'FULFILLED' | 'SHORTAGE';
   createdAt: string;
   updatedAt: string;
   createdBy: string;
