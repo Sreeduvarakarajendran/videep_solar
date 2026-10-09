@@ -1,24 +1,44 @@
 import { Address } from './auth.types';
-import { ProductUnit } from './inventory.types';
-import { 
-  SolarSystemType, 
-  ElectricalPhase, 
-  DiscomSiteDetails, 
-  RegulatoryAndSubsidyConfig 
-} from './solar.types';
+
+export interface BillingLineItem {
+  id: string;
+  productId?: string;
+  productName: string;
+  description?: string;
+  hsnSacCode?: string;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+  discountAmount: number;
+  taxRate: number;
+  taxableAmount: number;
+  taxAmount: number;
+  total: number;
+}
+
+export interface TaxBreakup {
+  cgst: number;
+  sgst: number;
+  igst: number;
+  compositeGst?: number;
+  totalTax: number;
+}
 
 export type QuotationStatus = 
   | 'DRAFT' 
-  | 'PENDING_APPROVAL' 
   | 'SENT' 
+  | 'UNDER_REVIEW' 
   | 'ACCEPTED' 
   | 'REJECTED' 
-  | 'SUPERSEDED';
+  | 'EXPIRED' 
+  | 'CANCELLED';
 
 export type SalesOrderStatus = 
+  | 'DRAFT' 
   | 'CONFIRMED' 
-  | 'IN_PROGRESS' 
+  | 'PROCESSING' 
   | 'PARTIALLY_DISPATCHED' 
+  | 'DISPATCHED' 
   | 'COMPLETED' 
   | 'CANCELLED';
 
@@ -32,118 +52,135 @@ export type InvoiceStatus =
 
 export type PaymentMode = 'CASH' | 'NEFT_RTGS' | 'UPI' | 'CHEQUE' | 'DEMAND_DRAFT';
 
-export interface BillingLineItem {
-  itemId: string;
-  productId: string;
+export interface QuotationLineItem {
+  id: string;
+  productId?: string;
   productName: string;
-  sku: string;
   description?: string;
-  hsnSacCode: string;
+  hsnSacCode?: string;
   quantity: number;
-  unit: ProductUnit;
   unitPrice: number;
-  discountAmount: number;
-  taxableAmount: number;
-  taxRatePercent: number; // 12 or 18
-  cgstAmount: number;
-  sgstAmount: number;
-  igstAmount: number;
-  total: number;
+  discount: number; // percentage (e.g. 5 = 5%)
+  discountAmount: number; // (qty * unitPrice * discount / 100)
+  taxRate: number; // percentage (e.g. 13.8 or 18)
+  taxableAmount: number; // (qty * unitPrice) - discountAmount
+  taxAmount: number; // (taxableAmount * taxRate / 100)
+  total: number; // taxableAmount + taxAmount
 }
 
-export interface TaxBreakup {
-  totalTaxable: number;
-  totalCgst: number;
-  totalSgst: number;
-  totalIgst: number;
-  totalTax: number;
+export interface QuotationTemplate {
+  id: string;
+  organizationId: string;
+  templateName: string;
+  isDefault: boolean;
+  isActive: boolean;
+  companyLogoUrl?: string;
+  companyInfo: {
+    name: string;
+    tagline?: string;
+    address: string;
+    phone: string;
+    email: string;
+    website?: string;
+    gstin?: string;
+    pan?: string;
+    bankDetails?: {
+      bankName: string;
+      accountName: string;
+      accountNumber: string;
+      ifscCode: string;
+      branch: string;
+    };
+  };
+  defaultTerms: string[];
+  defaultConditions: string[];
+  defaultValidityDays: number;
+  defaultTaxRate: number;
+  signatureInfo: {
+    signatoryName: string;
+    signatoryDesignation: string;
+    signatureUrl?: string;
+  };
+  footerText: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
 }
 
 export interface Quotation {
   id: string;
   organizationId: string;
-  quotationNumber: string; // QT-2425-00109
-  version: number;
-  parentQuotationId?: string;
-  opportunityId?: string;
+  quotationNumber: string; // e.g. QT-2024-00109
+  templateId?: string;
   customerId: string;
-  customerSnapshot: {
-    name: string;
-    phone: string;
-    email?: string;
-    gstin?: string;
-    billingAddress: Address;
-  };
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string;
+  customerAddress?: string;
+  customerGstin?: string;
+  customerPan?: string;
   
-  // Solar Project Scope
-  capacityKw: number;
-  systemType: SolarSystemType;
-  phaseConfiguration: ElectricalPhase;
-  discomDetails?: DiscomSiteDetails;
-  regulatoryConfig?: RegulatoryAndSubsidyConfig;
+  opportunityId?: string;
+  opportunityNumber?: string;
+  leadId?: string;
+  leadNumber?: string;
 
-  validUntil: string;
-  items: BillingLineItem[];
-  subtotal: number;
-  totalDiscount: number;
-  taxBreakup: TaxBreakup;
-  subsidyDeduction?: number; // Estimated subsidy deducted from client direct payment
-  roundOff: number;
-  grandTotal: number;
-  netPayableByCustomer: number; // grandTotal - subsidyDeduction
+  assignedSalespersonId: string;
+  assignedSalespersonName: string;
+  validUntil: string; // YYYY-MM-DD
+  
+  items: QuotationLineItem[];
+  subtotal: number; // Sum of (qty * unitPrice)
+  totalDiscount: number; // Sum of item discounts + header discount
+  taxableAmount: number; // subtotal - totalDiscount
+  totalTax: number; // Sum of tax amounts
+  grandTotal: number; // taxableAmount + totalTax
   
   termsAndConditions: string;
+  notes?: string;
   status: QuotationStatus;
+  rejectionReason?: string;
+  salesOrderId?: string; // Set when accepted and converted to Sales Order
   pdfStorageUrl?: string;
   createdAt: string;
   updatedAt: string;
   createdBy: string;
+  updatedBy?: string;
 }
 
 export interface SalesOrder {
   id: string;
   organizationId: string;
-  salesOrderNumber: string; // SO-2425-00088
-  quotationId: string;
+  salesOrderNumber: string; // e.g. SO-2024-00088
   customerId: string;
-  customerSnapshot: {
-    name: string;
-    phone: string;
-    gstin?: string;
-    billingAddress: Address;
-  };
-  installationAddress: Address;
-  capacityKw: number;
-  systemType: SolarSystemType;
-  orderDate: string;
-  targetInstallationDate?: string;
+  customerName: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  customerGstin?: string;
+  quotationId: string;
+  quotationNumber: string;
+  opportunityId?: string;
+  leadId?: string;
   
-  items: Array<{
-    itemId: string;
-    productId: string;
-    productName: string;
-    sku: string;
-    orderedQty: number;
-    dispatchedQty: number;
-    unitPrice: number;
-    total: number;
-  }>;
-
-  financialSummary: {
-    subtotal: number;
-    taxAmount: number;
-    grandTotal: number;
-    advanceRequired: number;
-    totalPaid: number;
-    balanceDue: number;
-  };
-
-  stockStatus: 'UNCHECKED' | 'RESERVED' | 'PARTIALLY_RESERVED' | 'BACKORDERED' | 'FULFILLED';
-  commissioningStatus: 'NOT_STARTED' | 'STRUCTURE_MOUNTED' | 'WIRING_DONE' | 'INSPECTION_PENDING' | 'METERED';
+  items: QuotationLineItem[];
+  quantity: number; // Total item quantities
+  subtotal: number;
+  totalDiscount: number;
+  taxableAmount: number;
+  totalTax: number;
+  total: number; // Grand Total
+  
+  deliveryAddress: string;
+  expectedDeliveryDate: string;
+  assignedSalespersonId: string;
+  assignedSalespersonName: string;
+  remarks?: string;
   status: SalesOrderStatus;
+  stockStatus: 'UNCHECKED' | 'RESERVED' | 'PARTIALLY_RESERVED' | 'FULFILLED';
   createdAt: string;
   updatedAt: string;
   createdBy: string;
+  updatedBy?: string;
 }
 
 export interface Dispatch {

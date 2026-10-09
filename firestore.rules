@@ -98,7 +98,7 @@ service cloud.firestore {
     // 6. Quotations
     match /quotationTemplates/{templateId} {
       allow read: if isAuthenticated() && isTenantResource(resource);
-      allow write: if isAuthenticated() && incomingMatchesTenant() && hasPermission('SETTINGS_MANAGE');
+      allow write: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('SETTINGS_MANAGE') || hasPermission('QUOTATION_CREATE'));
     }
 
     match /quotations/{quoteId} {
@@ -113,7 +113,8 @@ service cloud.firestore {
     // 7. Sales Orders
     match /salesOrders/{soId} {
       allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('SALES_ORDER_VIEW');
-      allow create, update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && hasPermission('SALES_ORDER_CREATE');
+      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('SALES_ORDER_CREATE');
+      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && hasPermission('SALES_ORDER_CREATE');
       allow delete: if false;
     }
 
