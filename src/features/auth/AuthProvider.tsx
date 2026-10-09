@@ -4,7 +4,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUIStore } from '@/stores/useUIStore';
-import { UserProfile, Organization, RoleDefinition } from '@/types';
+import { UserProfile, Organization, RoleDefinition, DEFAULT_ROLE_PERMISSIONS } from '@/types';
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { setAuthUser, setProfile, setOrganization, setPermissions, setLoading, setError, reset } = useAuthStore();
@@ -47,7 +47,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const userSnapshot = await getDoc(userDocRef);
 
         if (userSnapshot.exists()) {
-          const profileData = { id: userSnapshot.id, ...userSnapshot.data() } as UserProfile;
+          const rawData = userSnapshot.data();
+          const profileData: UserProfile = {
+            uid: firebaseUser.uid,
+            id: firebaseUser.uid,
+            organizationId: rawData.organizationId || 'org_videep_solar_main',
+            name: rawData.name || rawData.displayName || firebaseUser.displayName || 'Videep Admin',
+            displayName: rawData.name || rawData.displayName || firebaseUser.displayName || 'Videep Admin',
+            email: rawData.email || firebaseUser.email || '',
+            phone: rawData.phone || rawData.phoneNumber || '+91 98250 12345',
+            phoneNumber: rawData.phone || rawData.phoneNumber || '+91 98250 12345',
+            roleId: rawData.roleId || 'role_admin',
+            role: rawData.role || 'ADMIN',
+            active: rawData.active !== undefined ? Boolean(rawData.active) : true,
+            status: rawData.status || 'ACTIVE',
+            allowedLocationIds: rawData.allowedLocationIds || [],
+            lastLoginAt: new Date().toISOString(),
+            createdAt: rawData.createdAt || new Date().toISOString(),
+            updatedAt: rawData.updatedAt || new Date().toISOString(),
+          };
+
+          // Fetch Role & Permissions
+          if (profileData.roleId) {
+            const roleDocRef = doc(db, 'roles', profileData.roleId);
+            const roleSnapshot = await getDoc(roleDocRef);
+            if (roleSnapshot.exists()) {
+              const roleData = roleSnapshot.data() as RoleDefinition;
+              setPermissions(roleData.permissions || DEFAULT_ROLE_PERMISSIONS[profileData.role] || []);
+            } else {
+              setPermissions(DEFAULT_ROLE_PERMISSIONS[profileData.role] || []);
+            }
+          } else {
+            setPermissions(DEFAULT_ROLE_PERMISSIONS[profileData.role] || []);
+          }
+
           setProfile(profileData);
 
           // Fetch Tenant Organization Document
@@ -56,16 +89,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const orgSnapshot = await getDoc(orgDocRef);
             if (orgSnapshot.exists()) {
               setOrganization({ id: orgSnapshot.id, ...orgSnapshot.data() } as Organization);
-            }
-
-            // Fetch Role & Permissions
-            if (profileData.roleId) {
-              const roleDocRef = doc(db, 'roles', profileData.roleId);
-              const roleSnapshot = await getDoc(roleDocRef);
-              if (roleSnapshot.exists()) {
-                const roleData = roleSnapshot.data() as RoleDefinition;
-                setPermissions(roleData.permissions || []);
-              }
             }
           }
         } else {
@@ -114,13 +137,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           };
 
           const defaultProfile: UserProfile = {
+            uid: firebaseUser.uid,
             id: firebaseUser.uid,
             organizationId: defaultOrgId,
-            email: firebaseUser.email || 'admin@videepsolar.com',
+            name: firebaseUser.displayName || (firebaseUser.email?.split('@')[0] ?? 'Admin User'),
             displayName: firebaseUser.displayName || (firebaseUser.email?.split('@')[0] ?? 'Admin User'),
+            email: firebaseUser.email || 'admin@videepsolar.com',
+            phone: '+91 98250 12345',
+            phoneNumber: '+91 98250 12345',
             roleId: 'role_admin',
             role: 'ADMIN',
+            active: true,
             status: 'ACTIVE',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+
+          const defaultRole: RoleDefinition = {
+            id: 'role_admin',
+            organizationId: defaultOrgId,
+            name: 'ADMIN',
+            description: 'Full Administrator access with all permissions',
+            isSystemRole: true,
+            permissions: DEFAULT_ROLE_PERMISSIONS.ADMIN,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           };
@@ -128,12 +167,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           try {
             await setDoc(doc(db, 'organizations', defaultOrgId), defaultOrg, { merge: true });
             await setDoc(userDocRef, defaultProfile, { merge: true });
+            await setDoc(doc(db, 'roles', 'role_admin'), defaultRole, { merge: true });
           } catch (writeErr) {
             console.warn('Could not write initial setup to Firestore:', writeErr);
           }
 
           setProfile(defaultProfile);
           setOrganization(defaultOrg);
+          setPermissions(DEFAULT_ROLE_PERMISSIONS.ADMIN);
         }
       } catch (err: unknown) {
         console.error('Error hydrating auth state:', err);

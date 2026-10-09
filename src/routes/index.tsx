@@ -1,9 +1,17 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { LoginPage } from '@/features/auth/LoginPage';
+import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
+import { AccessDeniedPage } from '@/features/auth/AccessDeniedPage';
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
 
-// Feature Pages
+// IAM & User Management Pages
+import { UserProfilePage } from '@/features/users/UserProfilePage';
+import { UserManagementPage } from '@/features/users/UserManagementPage';
+import { RoleManagementPage } from '@/features/roles/RoleManagementPage';
+import { PermissionMatrixPage } from '@/features/roles/PermissionMatrixPage';
+
+// Domain Feature Pages
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { LeadsPage } from '@/features/crm/LeadsPage';
 import { QuotationsPage } from '@/features/quotations/QuotationsPage';
@@ -22,6 +30,14 @@ export const router = createBrowserRouter([
     element: <LoginPage />,
   },
   {
+    path: '/forgot-password',
+    element: <ForgotPasswordPage />,
+  },
+  {
+    path: '/unauthorized',
+    element: <AccessDeniedPage />,
+  },
+  {
     path: '/',
     element: (
       <ProtectedRoute>
@@ -38,9 +54,37 @@ export const router = createBrowserRouter([
         element: <DashboardPage />,
       },
       {
+        path: 'profile',
+        element: <UserProfilePage />,
+      },
+      {
+        path: 'users',
+        element: (
+          <ProtectedRoute requiredPermission="USER_MANAGE">
+            <UserManagementPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'roles',
+        element: (
+          <ProtectedRoute requiredPermission="SETTINGS_MANAGE">
+            <RoleManagementPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'permissions',
+        element: (
+          <ProtectedRoute requiredPermission="SETTINGS_MANAGE">
+            <PermissionMatrixPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
         path: 'crm/leads',
         element: (
-          <ProtectedRoute requiredPermission="CRM_LEADS_VIEW">
+          <ProtectedRoute requiredPermission="CRM_VIEW">
             <LeadsPage />
           </ProtectedRoute>
         ),
@@ -48,7 +92,7 @@ export const router = createBrowserRouter([
       {
         path: 'quotations',
         element: (
-          <ProtectedRoute requiredPermission="QUOTE_CREATE">
+          <ProtectedRoute requiredPermission="QUOTATION_VIEW">
             <QuotationsPage />
           </ProtectedRoute>
         ),
@@ -56,7 +100,7 @@ export const router = createBrowserRouter([
       {
         path: 'sales-orders',
         element: (
-          <ProtectedRoute requiredPermission="ORDER_CONFIRM">
+          <ProtectedRoute requiredPermission="SALES_ORDER_VIEW">
             <SalesOrdersPage />
           </ProtectedRoute>
         ),
@@ -64,7 +108,7 @@ export const router = createBrowserRouter([
       {
         path: 'inventory',
         element: (
-          <ProtectedRoute requiredPermission="INV_STOCK_VIEW">
+          <ProtectedRoute requiredPermission="INVENTORY_VIEW">
             <InventoryPage />
           </ProtectedRoute>
         ),
@@ -72,7 +116,7 @@ export const router = createBrowserRouter([
       {
         path: 'dispatch',
         element: (
-          <ProtectedRoute requiredPermission="DISPATCH_CREATE">
+          <ProtectedRoute requiredPermission="INVENTORY_TRANSFER">
             <DispatchPage />
           </ProtectedRoute>
         ),
@@ -88,7 +132,7 @@ export const router = createBrowserRouter([
       {
         path: 'billing/payments',
         element: (
-          <ProtectedRoute requiredPermission="PAYMENT_RECORD">
+          <ProtectedRoute requiredPermission="PAYMENT_VIEW">
             <PaymentsPage />
           </ProtectedRoute>
         ),
@@ -96,7 +140,7 @@ export const router = createBrowserRouter([
       {
         path: 'reports',
         element: (
-          <ProtectedRoute requiredPermission="REPORTS_EXPORT">
+          <ProtectedRoute requiredPermission="REPORT_VIEW">
             <ReportsPage />
           </ProtectedRoute>
         ),

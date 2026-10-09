@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { User } from 'firebase/auth';
-import { UserProfile, Organization, PermissionKey, SystemRole } from '@/types';
+import { UserProfile, Organization, PermissionKey, SystemRole, DEFAULT_ROLE_PERMISSIONS } from '@/types';
 
 interface AuthState {
   user: User | null;
@@ -31,15 +31,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   error: null,
 
   setAuthUser: (user) => set({ user }),
-  setProfile: (profile) => set({ profile, role: profile?.role ?? null }),
+  
+  setProfile: (profile) => {
+    const role = profile?.role ?? null;
+    // Derive initial baseline permissions if none explicitly configured yet
+    const basePermissions = role ? DEFAULT_ROLE_PERMISSIONS[role] || [] : [];
+    set({ 
+      profile, 
+      role,
+      permissions: get().permissions.length > 0 ? get().permissions : basePermissions,
+    });
+  },
+
   setOrganization: (organization) => set({ organization }),
   setPermissions: (permissions) => set({ permissions }),
   setLoading: (isLoading) => set({ isLoading }),
   setError: (error) => set({ error }),
 
   hasPermission: (permission: PermissionKey) => {
-    const { role, permissions } = get();
-    if (role === 'ADMIN') return true; // Admins possess all permissions
+    const { profile, role, permissions } = get();
+    // Inactive users have zero permissions
+    if (profile && profile.active === false) return false;
+    // ADMIN has all permissions
+    if (role === 'ADMIN') return true;
     return permissions.includes(permission);
   },
 

@@ -1,31 +1,44 @@
 /**
  * Identity, Roles, Multi-Tenant Organization & Audit Trail Contracts
+ * Videep Solar Systems - Enterprise Architecture
  */
 
 export type SystemRole = 'ADMIN' | 'SALES' | 'ACCOUNTS' | 'INVENTORY' | 'MANAGER' | 'TECHNICAL';
 
 export type PermissionKey =
   // CRM
-  | 'CRM_LEADS_VIEW'
-  | 'CRM_LEADS_MANAGE'
-  | 'CRM_OPP_MANAGE'
-  // Quotations & Sales
-  | 'QUOTE_CREATE'
-  | 'QUOTE_APPROVE'
-  | 'ORDER_CONFIRM'
+  | 'CRM_VIEW'
+  | 'CRM_CREATE'
+  | 'CRM_EDIT'
+  | 'CRM_DELETE'
+  // Customer
+  | 'CUSTOMER_VIEW'
+  | 'CUSTOMER_CREATE'
+  | 'CUSTOMER_EDIT'
+  // Quotations
+  | 'QUOTATION_VIEW'
+  | 'QUOTATION_CREATE'
+  | 'QUOTATION_EDIT'
+  | 'QUOTATION_APPROVE'
+  // Sales Orders
+  | 'SALES_ORDER_VIEW'
+  | 'SALES_ORDER_CREATE'
   // Inventory
-  | 'INV_STOCK_VIEW'
-  | 'INV_STOCK_ADJUST'
-  | 'INV_TRANSFER'
-  | 'DISPATCH_CREATE'
+  | 'INVENTORY_VIEW'
+  | 'INVENTORY_CREATE'
+  | 'INVENTORY_ADJUST'
+  | 'INVENTORY_TRANSFER'
   // Billing
   | 'BILLING_VIEW'
   | 'BILLING_CREATE'
-  | 'PAYMENT_RECORD'
-  // Technical & Survey
-  | 'TECH_SITE_SURVEY'
-  // Admin & System
-  | 'REPORTS_EXPORT'
+  | 'BILLING_CANCEL'
+  // Payments
+  | 'PAYMENT_VIEW'
+  | 'PAYMENT_CREATE'
+  // Reports
+  | 'REPORT_VIEW'
+  // Administration
+  | 'USER_MANAGE'
   | 'SETTINGS_MANAGE'
   | 'AUDIT_LOG_VIEW';
 
@@ -74,16 +87,32 @@ export interface Organization {
   createdBy: string;
 }
 
+/**
+ * Standard User Profile as specified:
+ * - uid
+ * - organizationId
+ * - name
+ * - email
+ * - phone
+ * - roleId
+ * - active
+ * - createdAt
+ * - updatedAt
+ */
 export interface UserProfile {
-  id: string; // Firebase UID
+  uid: string;
+  id?: string; // alias for uid for backwards-compatibility
   organizationId: string;
+  name: string;
+  displayName?: string; // alias for name
   email: string;
-  displayName: string;
-  phoneNumber?: string;
+  phone: string;
+  phoneNumber?: string; // alias for phone
   roleId: string;
   role: SystemRole;
-  allowedLocationIds?: string[]; // Allowed warehouse / store locations
-  status: 'ACTIVE' | 'INVITED' | 'SUSPENDED';
+  active: boolean;
+  status?: 'ACTIVE' | 'INVITED' | 'SUSPENDED';
+  allowedLocationIds?: string[];
   lastLoginAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -92,7 +121,7 @@ export interface UserProfile {
 export interface RoleDefinition {
   id: string;
   organizationId: string;
-  name: SystemRole | string;
+  name: SystemRole;
   description?: string;
   isSystemRole: boolean;
   permissions: PermissionKey[];
@@ -118,3 +147,60 @@ export interface AuditLog {
   };
   timestamp: string;
 }
+
+/**
+ * Standard Roles & Baseline Permission Mappings
+ */
+export const DEFAULT_ROLE_PERMISSIONS: Record<SystemRole, PermissionKey[]> = {
+  ADMIN: [
+    'CRM_VIEW', 'CRM_CREATE', 'CRM_EDIT', 'CRM_DELETE',
+    'CUSTOMER_VIEW', 'CUSTOMER_CREATE', 'CUSTOMER_EDIT',
+    'QUOTATION_VIEW', 'QUOTATION_CREATE', 'QUOTATION_EDIT', 'QUOTATION_APPROVE',
+    'SALES_ORDER_VIEW', 'SALES_ORDER_CREATE',
+    'INVENTORY_VIEW', 'INVENTORY_CREATE', 'INVENTORY_ADJUST', 'INVENTORY_TRANSFER',
+    'BILLING_VIEW', 'BILLING_CREATE', 'BILLING_CANCEL',
+    'PAYMENT_VIEW', 'PAYMENT_CREATE',
+    'REPORT_VIEW',
+    'USER_MANAGE',
+    'SETTINGS_MANAGE',
+    'AUDIT_LOG_VIEW',
+  ],
+  MANAGER: [
+    'CRM_VIEW', 'CRM_CREATE', 'CRM_EDIT', 'CRM_DELETE',
+    'CUSTOMER_VIEW', 'CUSTOMER_CREATE', 'CUSTOMER_EDIT',
+    'QUOTATION_VIEW', 'QUOTATION_CREATE', 'QUOTATION_EDIT', 'QUOTATION_APPROVE',
+    'SALES_ORDER_VIEW', 'SALES_ORDER_CREATE',
+    'INVENTORY_VIEW',
+    'BILLING_VIEW',
+    'PAYMENT_VIEW',
+    'REPORT_VIEW',
+    'USER_MANAGE',
+    'AUDIT_LOG_VIEW',
+  ],
+  SALES: [
+    'CRM_VIEW', 'CRM_CREATE', 'CRM_EDIT',
+    'CUSTOMER_VIEW', 'CUSTOMER_CREATE', 'CUSTOMER_EDIT',
+    'QUOTATION_VIEW', 'QUOTATION_CREATE',
+    'SALES_ORDER_VIEW', 'SALES_ORDER_CREATE',
+    'INVENTORY_VIEW',
+  ],
+  ACCOUNTS: [
+    'CUSTOMER_VIEW',
+    'QUOTATION_VIEW',
+    'SALES_ORDER_VIEW',
+    'BILLING_VIEW', 'BILLING_CREATE', 'BILLING_CANCEL',
+    'PAYMENT_VIEW', 'PAYMENT_CREATE',
+    'REPORT_VIEW',
+  ],
+  INVENTORY: [
+    'INVENTORY_VIEW', 'INVENTORY_CREATE', 'INVENTORY_ADJUST', 'INVENTORY_TRANSFER',
+    'SALES_ORDER_VIEW',
+  ],
+  TECHNICAL: [
+    'CRM_VIEW',
+    'CUSTOMER_VIEW',
+    'QUOTATION_VIEW',
+    'SALES_ORDER_VIEW',
+    'INVENTORY_VIEW',
+  ],
+};
