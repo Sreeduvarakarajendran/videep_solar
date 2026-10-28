@@ -10,6 +10,7 @@ import {
   runTransaction
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { notificationService } from './notificationService';
 import type { 
   Lead, 
   LeadStatus, 
@@ -20,8 +21,31 @@ import type {
   Customer, 
   Opportunity, 
   ActivityTimelineItem, 
-  CRMDashboardStats 
+  CRMDashboardStats,
+  SalesOrderFormData,
+  SalesOrderFormStatus,
+  SiteSurveyChecklistData,
+  SiteSurveyFormStatus,
+  LeadTransferRecord
 } from '../types';
+
+export const PERMITTED_LEAD_TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
+  NEW: ['ASSIGNED', 'CONTACTED', 'LOST', 'CLOSED'],
+  ASSIGNED: ['CONTACTED', 'FOLLOW_UP', 'QUALIFIED', 'LOST', 'CLOSED'],
+  CONTACTED: ['FOLLOW_UP', 'QUALIFIED', 'LOST', 'CLOSED'],
+  FOLLOW_UP: ['CONTACTED', 'QUALIFIED', 'LOST', 'CLOSED'],
+  QUALIFIED: ['OPPORTUNITY', 'WON', 'LOST', 'CLOSED'],
+  OPPORTUNITY: ['WON', 'LOST', 'CLOSED'],
+  WON: ['CLOSED'],
+  LOST: ['CLOSED', 'NEW', 'ASSIGNED'],
+  CLOSED: ['NEW'],
+};
+
+export function isPermittedTransition(from: LeadStatus, to: LeadStatus): boolean {
+  if (from === to) return true;
+  const allowed = PERMITTED_LEAD_TRANSITIONS[from];
+  return allowed ? allowed.includes(to) : true;
+}
 
 export interface CreateLeadInput {
   organizationId: string;
@@ -293,6 +317,229 @@ export const crmService = {
     });
   },
 
+  isPermittedTransition(from: LeadStatus, to: LeadStatus): boolean {
+    return isPermittedTransition(from, to);
+  },
+
+  evaluateQuotationReadiness(lead: Lead): { isReady: boolean; reason?: string } {
+    const p2Complete = lead.salesOrderFormStatus === 'COMPLETED';
+    const p3Complete = lead.siteSurveyFormStatus === 'COMPLETED' || lead.siteSurveyStatus === 'COMPLETED';
+
+    if (p2Complete && p3Complete) {
+      return { isReady: true };
+    }
+    if (!p2Complete && !p3Complete) {
+      return { 
+        isReady: false, 
+        reason: 'Both Sales Order Form (Phase 2) and Site Survey Checklist (Phase 3) must be completed before generating a CPQ Quotation.' 
+      };
+    }
+    if (!p2Complete) {
+      return { 
+        isReady: false, 
+        reason: 'Sales Order Form (Phase 2) must be completed before generating a CPQ Quotation.' 
+      };
+    }
+    return { 
+      isReady: false, 
+      reason: 'Site Survey Checklist (Phase 3) must be completed before generating a CPQ Quotation.' 
+    };
+  },
+
+  async saveSalesOrderForm(
+    leadId: string,
+    payload: Partial<SalesOrderFormData>,
+    targetStatus: SalesOrderFormStatus,
+    currentUser: { uid: string; name: string }
+  ): Promise<Lead> {
+    const lead = await this.getLeadById(leadId);
+    if (!lead) throw new Error('Lead not found');
+
+    if (targetStatus === 'COMPLETED') {
+      if (!payload.solarPlantCapacity?.trim()) {
+        throw new Error('Solar Plant Capacity is required on Sales Order Form.');
+      }
+    }
+
+    const now = new Date().toISOString();
+    const salesOrderForm: SalesOrderFormData = {
+      customerName: payload.customerName || lead.contactPerson || lead.name || '',
+      customerContactNumber: payload.customerContactNumber || lead.phone || '',
+      billingAddress: payload.billingAddress || lead.address || '',
+      tnebConsumerName: payload.tnebConsumerName || '',
+      tnebConsumerNumber: payload.tnebConsumerNumber || '',
+      tnebRegisteredMobileNumber: payload.tnebRegisteredMobileNumber || '',
+      ebSanctionedLoadAndPhase: payload.ebSanctionedLoadAndPhase || '',
+      tariffCode: payload.tariffCode || '',
+      averageUnitsPerMonth: payload.averageUnitsPerMonth || '',
+      solarPlantCapacity: payload.solarPlantCapacity || '',
+      expectedUnitsProducedPerMonth: payload.expectedUnitsProducedPerMonth || '',
+      expectedBimonthlyBill: payload.expectedBimonthlyBill || '',
+      panelMakeWattsAndNos: payload.panelMakeWattsAndNos || '',
+      inverterMakeAndCapacity: payload.inverterMakeAndCapacity || '',
+      structureRoofTop: payload.structureRoofTop || '',
+      totalProjectCost: payload.totalProjectCost || '',
+      subsidy: payload.subsidy || '',
+      notes: payload.notes || '',
+      savedAt: now,
+      submittedAt: targetStatus === 'COMPLETED' ? now : undefined,
+      submittedBy: targetStatus === 'COMPLETED' ? currentUser.uid : undefined,
+      submittedByName: targetStatus === 'COMPLETED' ? currentUser.name : undefined,
+    };
+
+    const readiness = this.evaluateQuotationReadiness({
+      ...lead,
+      salesOrderForm,
+      salesOrderFormStatus: targetStatus,
+    });
+
+    const updates: Partial<Lead> = {
+      salesOrderForm,
+      salesOrderFormStatus: targetStatus,
+      salesOrderFormUpdatedAt: now,
+      isQuotationReady: readiness.isReady,
+      updatedAt: now,
+    };
+
+    await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+    return { ...lead, ...updates };
+  },
+
+  async saveSiteSurveyChecklist(
+    leadId: string,
+    payload: Partial<SiteSurveyChecklistData>,
+    targetStatus: SiteSurveyFormStatus,
+    currentUser: { uid: string; name: string }
+  ): Promise<Lead> {
+    const lead = await this.getLeadById(leadId);
+    if (!lead) throw new Error('Lead not found');
+
+    if (targetStatus === 'COMPLETED') {
+      if (!payload.proposedPlantCapacity?.trim()) {
+        throw new Error('Proposed Plant Capacity is required on Site Survey Checklist.');
+      }
+    }
+
+    const now = new Date().toISOString();
+    const siteSurveyChecklist: SiteSurveyChecklistData = {
+      ...(lead.siteSurveyChecklist || ({} as any)),
+      ...payload,
+      savedAt: now,
+      completedAt: targetStatus === 'COMPLETED' ? now : undefined,
+      completedBy: targetStatus === 'COMPLETED' ? currentUser.uid : undefined,
+      completedByName: targetStatus === 'COMPLETED' ? currentUser.name : undefined,
+    };
+
+    const readiness = this.evaluateQuotationReadiness({
+      ...lead,
+      siteSurveyChecklist,
+      siteSurveyFormStatus: targetStatus,
+    });
+
+    const updates: Partial<Lead> = {
+      siteSurveyChecklist,
+      siteSurveyChecklistData: siteSurveyChecklist,
+      siteSurveyFormStatus: targetStatus,
+      siteSurveyStatus: targetStatus,
+      siteSurveyUpdatedAt: now,
+      isQuotationReady: readiness.isReady,
+      updatedAt: now,
+    };
+
+    await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+    return { ...lead, ...updates };
+  },
+
+  async transferLeadToTechnical(
+    leadId: string,
+    engineerId: string,
+    engineerName: string,
+    reason: string,
+    currentUser: { uid: string; name: string }
+  ): Promise<Lead> {
+    const lead = await this.getLeadById(leadId);
+    if (!lead) throw new Error('Lead not found');
+
+    if (lead.salesOrderFormStatus !== 'COMPLETED') {
+      throw new Error('Cannot transfer lead: Sales Order Form (Phase 2) must be completed and validated before transfer to Technical Engineer.');
+    }
+
+    const now = new Date().toISOString();
+    const transferRecord: LeadTransferRecord = {
+      id: `tr_${Date.now()}`,
+      leadId: lead.id,
+      transferredBy: currentUser.uid,
+      transferredByName: currentUser.name,
+      fromSalesExecutiveId: currentUser.uid,
+      fromSalesExecutiveName: currentUser.name,
+      toTechnicalEngineerId: engineerId,
+      toTechnicalEngineerName: engineerName,
+      transferredAt: now,
+      reason,
+      status: 'ACTIVE',
+    };
+
+    const updates: Partial<Lead> = {
+      technicalEngineerId: engineerId,
+      technicalEngineerName: engineerName,
+      assignedTechnicalId: engineerId,
+      assignedTechnicalName: engineerName,
+      technicalAssignedAt: now,
+      transferredBy: currentUser.uid,
+      transferredByName: currentUser.name,
+      transferReason: reason,
+      transferHistory: [...(lead.transferHistory || []), transferRecord],
+      siteSurveyFormStatus: lead.siteSurveyFormStatus || 'NOT_STARTED',
+      updatedAt: now,
+    };
+
+    await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+
+    try {
+      await notificationService.createNotification({
+        organizationId: lead.organizationId,
+        recipientUserId: engineerId,
+        title: 'New Site Survey Assigned',
+        message: `Lead ${lead.leadNumber} (${lead.contactPerson || lead.name || 'Customer'}) has been transferred to you for Site Survey (Phase 3).`,
+        type: 'LEAD_ASSIGNED',
+        priority: 'HIGH',
+        recordId: lead.id,
+        recordNumber: lead.leadNumber,
+      });
+    } catch {
+      // ignore in offline/sandbox
+    }
+
+    return { ...lead, ...updates };
+  },
+
+  async completeLeadDetails(
+    leadId: string,
+    updates: Partial<Lead>,
+    user: { uid: string; name: string }
+  ): Promise<Lead> {
+    const lead = await this.getLeadById(leadId);
+    if (!lead) throw new Error('Lead not found');
+
+    const now = new Date().toISOString();
+    const finalUpdates: Partial<Lead> = {
+      ...updates,
+      updatedAt: now,
+    };
+
+    await updateDoc(doc(db, 'leads', leadId), sanitizeData(finalUpdates));
+
+    await this.addLeadActivity(leadId, lead.organizationId, {
+      type: 'STATUS_CHANGE',
+      title: 'Lead Details Completed',
+      description: `Sales lead details completed/updated by ${user.name}`,
+      performedBy: user.uid,
+      performedByName: user.name,
+    });
+
+    return { ...lead, ...finalUpdates };
+  },
+
   /**
    * Change Lead Status and handle WON / OPPORTUNITY / LOST workflows
    */
@@ -300,7 +547,8 @@ export const crmService = {
     leadId: string, 
     newStatus: LeadStatus, 
     user: { uid: string; name: string },
-    lostReason?: string
+    lostReason?: string,
+    _concurrencyTimestamp?: string
   ): Promise<{ lead: Lead; opportunity?: Opportunity; customer?: Customer }> {
     const lead = await this.getLeadById(leadId);
     if (!lead) throw new Error('Lead not found');
