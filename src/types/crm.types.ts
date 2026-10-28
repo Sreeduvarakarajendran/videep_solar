@@ -279,8 +279,8 @@ export interface Lead {
   roofAnalysisRemarks?: string;
   ebBill?: string;
 
-  assignedTo?: string; // userId
-  assignedToName?: string;
+  assignedTo?: string | null; // userId
+  assignedToName?: string | null;
   salesExecutiveId?: string;
   salesExecutiveName?: string;
   technicalEngineerId?: string;

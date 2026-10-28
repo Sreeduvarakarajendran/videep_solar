@@ -79,6 +79,12 @@ service cloud.firestore {
       allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_DELETE');
     }
 
+    match /leadImportBatches/{batchId} {
+      allow read: if isAuthenticated() && isTenantResource(resource) && (hasPermission('CRM_VIEW') || hasPermission('CRM_CREATE'));
+      allow create, update: if isAuthenticated() && incomingMatchesTenant() && hasPermission('CRM_CREATE');
+      allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('SETTINGS_MANAGE');
+    }
+
     // 5. Customers
     match /customers/{customerId} {
       allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('CUSTOMER_VIEW');

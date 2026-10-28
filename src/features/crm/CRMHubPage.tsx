@@ -26,7 +26,9 @@ import {
   ArrowUpDown, 
   Briefcase, 
   Building2, 
-  Clock
+  Clock,
+  FileSpreadsheet,
+  History
 } from 'lucide-react';
 
 import { CRMDashboardView } from './components/CRMDashboardView';
@@ -37,11 +39,14 @@ import { LeadFormModal } from './components/LeadFormModal';
 import { LeadDetailModal } from './components/LeadDetailModal';
 import { FollowUpModal } from './components/FollowUpModal';
 import { StatusTransitionModal } from './components/StatusTransitionModal';
+import { LeadImportModal } from './components/LeadImportModal';
+import { ImportHistoryModal } from './components/ImportHistoryModal';
+import { LeadCompletionModal } from './components/LeadCompletionModal';
 
 export type CRMTab = 'dashboard' | 'leads' | 'followups' | 'customers' | 'opportunities';
 
 export const CRMHubPage: React.FC = () => {
-  const { profile } = useAuthStore();
+  const { profile, hasPermission } = useAuthStore();
   const organizationId = profile?.organizationId || 'org_videep_solar_main';
   const currentUser = {
     uid: profile?.uid || 'usr_admin',
@@ -83,6 +88,13 @@ export const CRMHubPage: React.FC = () => {
     lead: Lead;
     targetStatus: LeadStatus;
   } | null>(null);
+
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isImportHistoryOpen, setIsImportHistoryOpen] = useState(false);
+  const [completingLead, setCompletingLead] = useState<Lead | null>(null);
+
+  // Permission helpers
+  const isAdminOrManager = profile?.role === 'ADMIN' || profile?.role === 'MANAGER' || hasPermission('CRM_CREATE');
 
   // Load All CRM Records
   const loadCRMData = async () => {
@@ -260,6 +272,28 @@ export const CRMHubPage: React.FC = () => {
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
+
+          {isAdminOrManager && (
+            <>
+              <button
+                onClick={() => setIsImportModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+                title="Admin Excel/CSV Lead Upload & Auto-Assignment"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                <span>Import Leads</span>
+              </button>
+
+              <button
+                onClick={() => setIsImportHistoryOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-navy-800 hover:bg-navy-700 text-muted-foreground hover:text-white font-medium text-xs border border-border transition-all cursor-pointer"
+                title="View Import Batch History & Error Logs"
+              >
+                <History className="h-4 w-4" />
+                <span>Import History</span>
+              </button>
+            </>
+          )}
 
           <button
             onClick={() => {
@@ -581,6 +615,16 @@ export const CRMHubPage: React.FC = () => {
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
+                              setCompletingLead(lead);
+                            }}
+                            className="px-2 py-1 rounded bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 text-[11px] font-medium border border-amber-500/30 transition-colors"
+                            title="Complete or Edit Lead Details"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
                               setFollowUpTargetLead(lead);
                             }}
                             className="px-2 py-1 rounded bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 text-[11px] font-medium border border-purple-500/30 transition-colors"
@@ -753,6 +797,58 @@ export const CRMHubPage: React.FC = () => {
           lead={statusTransitionTarget.lead}
           targetStatus={statusTransitionTarget.targetStatus}
           currentUser={currentUser}
+        />
+      )}
+
+      {/* 5. Admin Excel / CSV Lead Import Modal */}
+      {isImportModalOpen && (
+        <LeadImportModal
+          isOpen={isImportModalOpen}
+          onClose={() => setIsImportModalOpen(false)}
+          organizationId={organizationId}
+          currentUser={{
+            uid: currentUser.uid,
+            name: currentUser.name,
+            role: profile?.role || 'ADMIN',
+          }}
+          onSuccess={() => {
+            loadCRMData();
+            setIsImportModalOpen(false);
+          }}
+          onImportComplete={() => {
+            loadCRMData();
+            setIsImportModalOpen(false);
+          }}
+        />
+      )}
+
+      {/* 6. Admin Import History & Row-Level Error Logs Modal */}
+      {isImportHistoryOpen && (
+        <ImportHistoryModal
+          isOpen={isImportHistoryOpen}
+          onClose={() => setIsImportHistoryOpen(false)}
+          organizationId={organizationId}
+        />
+      )}
+
+      {/* 7. Salesperson Lead Completion & Detailed Edit Modal */}
+      {completingLead && (
+        <LeadCompletionModal
+          isOpen={true}
+          onClose={() => setCompletingLead(null)}
+          onSuccess={(updated) => {
+            handleLeadSaved(updated);
+            if (selectedLeadForDetail?.id === updated.id) {
+              setSelectedLeadForDetail(updated);
+            }
+            setCompletingLead(null);
+          }}
+          lead={completingLead}
+          currentUser={{
+            uid: currentUser.uid,
+            name: currentUser.name,
+            role: profile?.role,
+          }}
         />
       )}
     </div>
