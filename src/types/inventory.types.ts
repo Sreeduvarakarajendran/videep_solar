@@ -59,6 +59,8 @@ export interface Product {
   taxRate: number; // GST rate percentage (e.g. 12 or 18)
   minStock: number; // Minimum stock threshold
   reorderLevel: number; // Reorder level trigger
+  currentStock?: number;
+  reservedStock?: number;
   active: boolean; // Product active status
   imageUrl?: string;
   status: ProductStatus;
@@ -166,6 +168,7 @@ export interface StockTransfer {
   status: 'PENDING' | 'IN_TRANSIT' | 'COMPLETED' | 'CANCELLED';
   createdBy: string;
   createdByName: string;
+  userName?: string;
   approvedBy?: string;
   approvedByName?: string;
   date: string;

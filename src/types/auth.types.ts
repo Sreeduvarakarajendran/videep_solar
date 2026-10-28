@@ -129,24 +129,7 @@ export interface RoleDefinition {
   updatedAt: string;
 }
 
-export interface AuditLog {
-  id: string;
-  organizationId: string;
-  userId: string;
-  userName: string;
-  userRole: string;
-  module: 'AUTH' | 'CRM' | 'INVENTORY' | 'BILLING' | 'SETTINGS';
-  action: 'CREATE' | 'UPDATE' | 'DELETE' | 'STATUS_CHANGE' | 'STOCK_ADJUST' | 'EXPORT';
-  targetCollection: string;
-  targetDocumentId: string;
-  previousValue?: Record<string, unknown> | null;
-  newValue?: Record<string, unknown> | null;
-  clientMetadata: {
-    appVersion: string;
-    platform: string;
-  };
-  timestamp: string;
-}
+export type { AuditLog } from './audit.types';
 
 /**
  * Standard Roles & Baseline Permission Mappings
@@ -198,6 +181,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<SystemRole, PermissionKey[]> = {
   ],
   TECHNICAL: [
     'CRM_VIEW',
+    'CRM_EDIT',
     'CUSTOMER_VIEW',
     'QUOTATION_VIEW',
     'SALES_ORDER_VIEW',

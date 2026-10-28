@@ -43,7 +43,8 @@ export type FollowUpStatus =
   | 'SCHEDULED' 
   | 'COMPLETED' 
   | 'MISSED' 
-  | 'RESCHEDULED';
+  | 'RESCHEDULED'
+  | 'OVERDUE';
 
 export interface ActivityTimelineItem {
   id: string;
@@ -68,10 +69,197 @@ export interface ActivityTimelineItem {
   createdAt: string; // ISO 8601 string
 }
 
+// --- Dual-Team & Phase 2 / Phase 3 Types ---
+
+export interface SalesOrderFormData {
+  customerName: string;
+  customerContactNumber: string;
+  billingAddress: string;
+  tnebConsumerName: string;
+  tnebConsumerNumber: string;
+  tnebRegisteredMobileNumber: string;
+  ebSanctionedLoadAndPhase: string;
+  tariffCode: string;
+  averageUnitsPerMonth: string;
+  solarPlantCapacity: string;
+  expectedUnitsProducedPerMonth: string;
+  expectedBimonthlyBill: string;
+  panelMakeWattsAndNos: string;
+  inverterMakeAndCapacity: string;
+  structureRoofTop: string;
+  totalProjectCost: string;
+  subsidy: string;
+  notes?: string;
+  savedAt?: string;
+  submittedAt?: string;
+  submittedBy?: string;
+  submittedByName?: string;
+}
+
+export type SalesOrderFormStatus = 'NOT_STARTED' | 'DRAFT' | 'COMPLETED' | 'SUBMITTED' | 'NEEDS_CORRECTION';
+
+export interface SiteSurveyChecklistData {
+  date: string;
+  location: string;
+  district: string;
+  latitude?: string;
+  longitude?: string;
+  surveyorName: string;
+  customerName: string;
+  contactNumber: string;
+  address?: string;
+  billingAddress?: string;
+  mailId?: string;
+  consumerNo?: string;
+  ebRegisteredMobileNo?: string;
+  sanctionedLoad?: string;
+  existingEbPhase?: string;
+  tariffCode?: string;
+  circle?: string;
+  existingEbName?: string;
+  proposedPlantCapacity: string;
+  nameTransfer?: 'Yes' | 'No' | '';
+  loadEnhancement?: 'Yes' | 'No' | '';
+  htLine?: 'Yes' | 'No' | '';
+  ebPhaseEnhancement?: 'Yes' | 'No' | '';
+  aadharCard?: 'Yes' | 'No' | '';
+  ebCardOrBillCopy?: 'Yes' | 'No' | '';
+  propertyTaxRecent?: 'Yes' | 'No' | '';
+  saleDeed?: 'Yes' | 'No' | '';
+
+  // Electrical
+  voltageRN?: string;
+  voltageYN?: string;
+  voltageBN?: string;
+  voltageNE?: string;
+
+  // Solar Plant
+  solarPanelMakeWattNumbers?: string;
+  inverterMakeWattNumbers?: string;
+  solarInverterMountingLocation?: string;
+  acdbMountingLocation?: string;
+  dcdbMountingLocation?: string;
+  solarMeterBoxMountingLocation?: string;
+  noOfEarthPits?: string;
+  distanceArray1ToDcdb?: string;
+  distanceArray2ToDcdb?: string;
+  distanceArray3ToDcdb?: string;
+  distanceArray4ToDcdb?: string;
+  distanceDcdbToInverter?: string;
+  distanceInverterToAcdb?: string;
+  distanceAcdbToSolarMeter?: string;
+  distanceSolarMeterToMainEbMeter?: string;
+  distanceSolarMeterToCustomerPanel?: string;
+  distanceInverterToEarthPit?: string;
+  distanceLightningArresterToEarthPit?: string;
+  distanceStructureToGround?: string;
+  distanceLaSpikeToGround?: string;
+  distanceSolarMeterToMsb?: string;
+  distanceDcSpdToGround?: string;
+  distanceAcSpdToGround?: string;
+  ugCableRequired?: string;
+  wifiNetworkStrength?: string;
+
+  // Structural
+  shadowFreeAreaLength?: string;
+  shadowFreeAreaBreadth?: string;
+  shadowFreeAreaTotalSqFt?: string;
+  typeOfRoof?: string;
+  roofType?: string;
+  roofAgeYears?: string;
+  roofCondition?: string;
+  buildingHeight?: string;
+  buildingHeightFeet?: string;
+  parapetWallHeightFeet?: string;
+  shadeFreeArea?: 'Yes' | 'No' | '';
+  structureMaterialType?: string;
+  structureType?: string;
+  structureHeight?: string;
+  structureHeightMeters?: string;
+  structureTiltAngleDegrees?: string;
+  structureFoundation?: string;
+  craneAccessAvailable?: 'Yes' | 'No';
+  waterPressureAvailableForCleaning?: 'Yes' | 'No';
+  accessToRoofTop?: string;
+  existingMaterialsOnRoof?: string;
+  walkWay?: boolean | string;
+  lightingArrestorPosition?: string;
+  notes?: string;
+  savedAt?: string;
+  submittedAt?: string;
+  submittedBy?: string;
+  submittedByName?: string;
+  completedAt?: string;
+  completedBy?: string;
+  completedByName?: string;
+}
+
+export type SiteSurveyFormStatus = 'NOT_STARTED' | 'DRAFT' | 'COMPLETED' | 'SUBMITTED' | 'IN_PROGRESS' | 'VISIT_SCHEDULED';
+
+export interface LeadTransferRecord {
+  id: string;
+  leadId: string;
+  transferredBy: string;
+  transferredByName: string;
+  fromSalesExecutiveId?: string;
+  fromSalesExecutiveName?: string;
+  toTechnicalEngineerId: string;
+  toTechnicalEngineerName: string;
+  transferredAt: string;
+  reason?: string;
+  status: 'ACTIVE' | 'REVOKED';
+}
+
+export interface ImportRowError {
+  row: number;
+  errors?: string[];
+  reason?: string;
+  data?: Record<string, any>;
+  rawData?: Record<string, any>;
+}
+
+export interface SkippedDuplicateInfo {
+  row: number;
+  phone?: string;
+  email?: string;
+  existingLeadId?: string;
+  matchedLeadId?: string;
+  matchedLeadNumber?: string;
+  existingLeadNumber?: string;
+  reason?: string;
+  data?: Record<string, any>;
+}
+
+export interface LeadImportBatch {
+  id: string;
+  organizationId: string;
+  fileName: string;
+  fileSize: number;
+  uploadedBy: string;
+  uploadedByName: string;
+  uploadedAt: string;
+  totalRows: number;
+  successCount: number;
+  invalidCount: number;
+  duplicateCount: number;
+  assignedCount: number;
+  unassignedCount: number;
+  excludedColumns?: string[];
+  mappedColumns?: Record<string, string>;
+  selectedAdditionalFields?: string[];
+  status: 'COMPLETED' | 'PARTIAL' | 'FAILED';
+  errorDetails?: ImportRowError[];
+  skippedDuplicates?: SkippedDuplicateInfo[];
+  leadIds?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Lead {
   id: string;
   organizationId: string;
   leadNumber: string; // e.g. LD-2024-00101
+  name?: string; // Contact person / company name alias
   companyName?: string;
   contactPerson: string;
   phone: string;
@@ -82,11 +270,25 @@ export interface Lead {
   state: string;
   pincode: string;
   source: LeadSource;
-  productInterest: string;
+  productInterest?: string;
   requirement: string;
   estimatedValue: number;
+  customerType?: string;
+  systemType?: string;
+  capacityKw?: number | string;
+  roofAnalysisRemarks?: string;
+  ebBill?: string;
+
   assignedTo?: string; // userId
   assignedToName?: string;
+  salesExecutiveId?: string;
+  salesExecutiveName?: string;
+  technicalEngineerId?: string;
+  technicalEngineerName?: string;
+  assignedTechnicalId?: string;
+  assignedTechnicalName?: string;
+  technicalAssignedAt?: string;
+
   temperature: LeadTemperature;
   priority: LeadPriority;
   status: LeadStatus;
@@ -95,6 +297,34 @@ export interface Lead {
   nextFollowUpDate?: string;
   remarks?: string;
   lostReason?: string;
+
+  // Dual-team Phase 2 & 3
+  salesOrderForm?: SalesOrderFormData;
+  salesOrderFormStatus?: SalesOrderFormStatus;
+  salesOrderFormUpdatedAt?: string;
+
+  siteSurveyChecklist?: SiteSurveyChecklistData;
+  siteSurveyChecklistData?: SiteSurveyChecklistData;
+  siteSurveyFormStatus?: SiteSurveyFormStatus;
+  siteSurveyStatus?: string;
+  siteSurveyUpdatedAt?: string;
+
+  isQuotationReady?: boolean;
+  quotationBlockReason?: string;
+
+  importBatchId?: string;
+  campaignName?: string;
+  assignmentStatus?: string;
+  assignmentMethod?: string;
+  assignedAt?: string;
+  additionalFields?: Record<string, any>;
+  originalImportedData?: Record<string, any>;
+
+  transferredBy?: string;
+  transferredByName?: string;
+  transferReason?: string;
+  transferHistory?: LeadTransferRecord[];
+  salesOrderId?: string;
 
   // Embedded Solar Feasibility & DISCOM Configs
   discomDetails?: DiscomSiteDetails;
