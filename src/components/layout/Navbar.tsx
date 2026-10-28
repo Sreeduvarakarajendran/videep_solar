@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { authService } from '@/services/authService';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { 
   Wifi, 
   WifiOff, 
@@ -75,6 +76,9 @@ export const Navbar: React.FC = () => {
 
       {/* User Actions & Electron Controls */}
       <div className="flex items-center gap-3">
+        {/* Real-time Notification Bell */}
+        <NotificationBell />
+
         {/* User Profile Pill */}
         <Link
           to="/profile"

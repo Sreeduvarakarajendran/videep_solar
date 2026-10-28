@@ -5,6 +5,7 @@ import {
   where 
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { localTestStore } from './localTestStore';
 import type { 
   Lead, 
   FollowUp, 
@@ -39,14 +40,66 @@ export interface ReportResult {
   totalCount: number;
 }
 
+async function fetchOrgDocs<T = any>(colName: string, orgId: string): Promise<T[]> {
+  if (localTestStore.isTestModeActive()) {
+    switch (colName) {
+      case 'leads': return (localTestStore.getLeads() as any[]) as T[];
+      case 'quotations': return (localTestStore.getQuotations() as any[]) as T[];
+      case 'salesOrders': return (localTestStore.getSalesOrders() as any[]) as T[];
+      case 'products': return (localTestStore.getProducts() as any[]) as T[];
+      case 'invoices': return (localTestStore.getInvoices() as any[]) as T[];
+      case 'payments': return (localTestStore.getPayments() as any[]) as T[];
+      case 'followups': return (localTestStore.getFollowUps() as any[]) as T[];
+      case 'opportunities': return (localTestStore.getOpportunities() as any[]) as T[];
+      case 'stockMovements': return (localTestStore.getStockMovements() as any[]) as T[];
+      case 'locations': return [
+        { id: 'loc_main', name: 'Main Depot - Coimbatore', code: 'CBE-01' },
+        { id: 'loc_chennai', name: 'Chennai Regional Depot', code: 'CHN-01' }
+      ] as any[] as T[];
+      case 'locationStock': return localTestStore.getProducts().map(p => ({
+        id: `locstock_${p.id}`,
+        locationId: 'loc_main',
+        productId: p.id,
+        physicalStock: p.currentStock || 0,
+        reservedStock: p.reservedStock || 0,
+        availableStock: (p.currentStock || 0) - (p.reservedStock || 0),
+        damagedStock: 0
+      })) as any[] as T[];
+      case 'stockReservations': return localTestStore.getProducts().filter(p => (p.reservedStock || 0) > 0).map((p, idx) => ({
+        id: `res_${p.id}`,
+        reservationNumber: `RES-TEST-${idx + 1}`,
+        salesOrderNumber: `SO-TEST-${idx + 1}`,
+        productName: p.name,
+        locationName: 'Coimbatore Main Depot',
+        quantity: p.reservedStock || 0,
+        status: 'ACTIVE',
+        createdAt: new Date().toISOString()
+      })) as any[] as T[];
+      case 'stockTransfers': return [
+        {
+          id: 'transfer_01',
+          transferNumber: 'TR-2026-0001',
+          fromLocationName: 'Main Depot - Coimbatore',
+          toLocationName: 'Chennai Regional Depot',
+          items: [{ productName: 'Waaree 540W Mono PERC', quantity: 10 }],
+          status: 'COMPLETED',
+          transferDate: new Date().toISOString()
+        }
+      ] as any[] as T[];
+      default: return [] as T[];
+    }
+  }
+  const snap = await getDocs(query(collection(db, colName), where('organizationId', '==', orgId)));
+  return snap.docs.map(d => ({ id: d.id, ...d.data() } as T));
+}
+
 export const reportService = {
   // =========================================================================
   // 1. CRM REPORTS
   // =========================================================================
 
   async getLeadReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'leads'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Lead));
+    let list = await fetchOrgDocs<Lead>('leads', orgId);
 
     if (filter?.startDate) list = list.filter(l => (l.createdDate || l.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(l => (l.createdDate || l.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -85,8 +138,7 @@ export const reportService = {
   },
 
   async getLeadSourceReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'leads'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Lead));
+    let list = await fetchOrgDocs<Lead>('leads', orgId);
 
     if (filter?.startDate) list = list.filter(l => (l.createdDate || l.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(l => (l.createdDate || l.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -123,8 +175,7 @@ export const reportService = {
   },
 
   async getLeadConversionReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'leads'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Lead));
+    let list = await fetchOrgDocs<Lead>('leads', orgId);
 
     if (filter?.startDate) list = list.filter(l => (l.createdDate || l.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(l => (l.createdDate || l.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -160,13 +211,10 @@ export const reportService = {
   },
 
   async getSalespersonPerformance(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const [leadsSnap, soSnap] = await Promise.all([
-      getDocs(query(collection(db, 'leads'), where('organizationId', '==', orgId))),
-      getDocs(query(collection(db, 'salesOrders'), where('organizationId', '==', orgId))),
+    let [leads, orders] = await Promise.all([
+      fetchOrgDocs<Lead>('leads', orgId),
+      fetchOrgDocs<SalesOrder>('salesOrders', orgId),
     ]);
-
-    let leads = leadsSnap.docs.map(d => d.data() as Lead);
-    let orders = soSnap.docs.map(d => d.data() as SalesOrder);
 
     if (filter?.startDate) {
       leads = leads.filter(l => (l.createdDate || l.createdAt || '') >= filter.startDate!);
@@ -219,8 +267,7 @@ export const reportService = {
   },
 
   async getFollowUpReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'followups'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as FollowUp));
+    let list = await fetchOrgDocs<FollowUp>('followups', orgId);
 
     if (filter?.startDate) list = list.filter(f => (f.scheduledAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(f => (f.scheduledAt || '').slice(0, 10) <= filter.endDate!);
@@ -258,8 +305,7 @@ export const reportService = {
   },
 
   async getOpportunityReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'opportunities'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Opportunity));
+    let list = await fetchOrgDocs<Opportunity>('opportunities', orgId);
 
     if (filter?.startDate) list = list.filter(o => (o.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(o => (o.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -299,8 +345,7 @@ export const reportService = {
   // =========================================================================
 
   async getQuotationReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'quotations'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Quotation));
+    let list = await fetchOrgDocs<Quotation>('quotations', orgId);
 
     if (filter?.startDate) list = list.filter(q => (q.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(q => (q.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -338,8 +383,7 @@ export const reportService = {
   },
 
   async getSalesOrderReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'salesOrders'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as SalesOrder));
+    let list = await fetchOrgDocs<SalesOrder>('salesOrders', orgId);
 
     if (filter?.startDate) list = list.filter(so => (so.orderDate || so.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(so => (so.orderDate || so.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -374,8 +418,7 @@ export const reportService = {
   },
 
   async getSalesReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'salesOrders'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as SalesOrder));
+    let list = await fetchOrgDocs<SalesOrder>('salesOrders', orgId);
 
     if (filter?.startDate) list = list.filter(so => (so.orderDate || so.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(so => (so.orderDate || so.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -412,8 +455,7 @@ export const reportService = {
   },
 
   async getProductSalesReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'salesOrders'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as SalesOrder));
+    let list = await fetchOrgDocs<SalesOrder>('salesOrders', orgId);
 
     if (filter?.startDate) list = list.filter(so => (so.orderDate || so.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(so => (so.orderDate || so.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -454,8 +496,7 @@ export const reportService = {
   },
 
   async getCustomerSalesReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'invoices'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Invoice));
+    let list = await fetchOrgDocs<Invoice>('invoices', orgId);
 
     list = list.filter(inv => inv.status !== 'CANCELLED');
     if (filter?.startDate) list = list.filter(inv => (inv.invoiceDate || inv.createdAt || '') >= filter.startDate!);
@@ -500,8 +541,7 @@ export const reportService = {
   // =========================================================================
 
   async getCurrentStockReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'products'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Product));
+    let list = await fetchOrgDocs<Product>('products', orgId);
 
     if (filter?.status && filter.status !== 'ALL') list = list.filter(p => p.status === filter.status);
 
@@ -541,8 +581,7 @@ export const reportService = {
   },
 
   async getLowStockReport(orgId: string): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'products'), where('organizationId', '==', orgId)));
-    const all = snap.docs.map(d => ({ id: d.id, ...d.data() } as Product));
+    const all = await fetchOrgDocs<Product>('products', orgId);
 
     const list = all.filter(p => {
       const avail = (p.totalPhysicalStock || 0) - (p.totalReservedStock || 0);
@@ -579,8 +618,7 @@ export const reportService = {
   },
 
   async getStockMovementReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'stockMovements'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as StockMovement));
+    let list = await fetchOrgDocs<StockMovement>('stockMovements', orgId);
 
     list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
@@ -614,8 +652,7 @@ export const reportService = {
   },
 
   async getStockValuationReport(orgId: string): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'products'), where('organizationId', '==', orgId)));
-    const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Product));
+    const list = await fetchOrgDocs<Product>('products', orgId);
 
     let totalVal = 0;
     const headers = ['SKU', 'Product Name', 'Category', 'Physical Stock', 'Purchase Price (₹)', 'Total Asset Value (₹)', 'Selling Price (₹)'];
@@ -649,13 +686,10 @@ export const reportService = {
   },
 
   async getLocationWiseStockReport(orgId: string): Promise<ReportResult> {
-    const [locsSnap, lsSnap] = await Promise.all([
-      getDocs(query(collection(db, 'locations'), where('organizationId', '==', orgId))),
-      getDocs(query(collection(db, 'locationStock'), where('organizationId', '==', orgId))),
+    const [locs, stocks] = await Promise.all([
+      fetchOrgDocs<Location>('locations', orgId),
+      fetchOrgDocs<LocationStock>('locationStock', orgId),
     ]);
-
-    const locs = locsSnap.docs.map(d => ({ id: d.id, ...d.data() } as Location));
-    const stocks = lsSnap.docs.map(d => ({ id: d.id, ...d.data() } as LocationStock));
 
     const headers = ['Location / Depot', 'Product SKU', 'Product Name', 'Physical Stock', 'Reserved Stock', 'Available Stock'];
     const rows: (string | number)[][] = [];
@@ -686,8 +720,7 @@ export const reportService = {
   },
 
   async getReservedStockReport(orgId: string): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'stockReservations'), where('organizationId', '==', orgId)));
-    const list = snap.docs.map(d => d.data() as any).filter(r => r.status === 'ACTIVE');
+    const list = (await fetchOrgDocs<any>('stockReservations', orgId)).filter(r => r.status === 'ACTIVE');
 
     const headers = ['Reservation #', 'Sales Order #', 'Product', 'Location', 'Reserved Qty', 'Created At'];
     const rows = list.map(r => [
@@ -715,8 +748,7 @@ export const reportService = {
   },
 
   async getDamagedStockReport(orgId: string): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'products'), where('organizationId', '==', orgId)));
-    const list = snap.docs.map(d => d.data() as Product).filter(p => (p.totalDamagedStock || 0) > 0);
+    const list = (await fetchOrgDocs<Product>('products', orgId)).filter(p => (p.totalDamagedStock || 0) > 0);
 
     const headers = ['SKU', 'Product Name', 'Category', 'Damaged Units', 'Unit Cost (₹)', 'Estimated Loss (₹)'];
     const rows = list.map(p => {
@@ -748,8 +780,7 @@ export const reportService = {
   },
 
   async getStockTransferReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'stockTransfers'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as StockTransfer));
+    let list = await fetchOrgDocs<StockTransfer>('stockTransfers', orgId);
 
     if (filter?.startDate) list = list.filter(t => (t.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(t => (t.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -784,8 +815,7 @@ export const reportService = {
   // =========================================================================
 
   async getInvoiceReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'invoices'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Invoice));
+    let list = await fetchOrgDocs<Invoice>('invoices', orgId);
 
     if (filter?.startDate) list = list.filter(i => (i.invoiceDate || i.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(i => (i.invoiceDate || i.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -824,8 +854,7 @@ export const reportService = {
   },
 
   async getPaymentReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'payments'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as PaymentReceipt));
+    let list = await fetchOrgDocs<PaymentReceipt>('payments', orgId);
 
     if (filter?.startDate) list = list.filter(p => (p.paymentDate || p.createdAt || '') >= filter.startDate!);
     if (filter?.endDate) list = list.filter(p => (p.paymentDate || p.createdAt || '').slice(0, 10) <= filter.endDate!);
@@ -858,8 +887,7 @@ export const reportService = {
   },
 
   async getOutstandingReport(orgId: string): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'invoices'), where('organizationId', '==', orgId)));
-    const all = snap.docs.map(d => ({ id: d.id, ...d.data() } as Invoice));
+    const all = await fetchOrgDocs<Invoice>('invoices', orgId);
 
     const list = all.filter(i => i.status !== 'CANCELLED' && (i.outstandingAmount ?? (i.grandTotal - (i.paidAmount || 0))) > 0);
     const totalOut = list.reduce((sum, i) => sum + (i.outstandingAmount ?? (i.grandTotal - (i.paidAmount || 0))), 0);
@@ -897,8 +925,7 @@ export const reportService = {
   },
 
   async getOverdueReport(orgId: string): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'invoices'), where('organizationId', '==', orgId)));
-    const all = snap.docs.map(d => ({ id: d.id, ...d.data() } as Invoice));
+    const all = await fetchOrgDocs<Invoice>('invoices', orgId);
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -948,8 +975,7 @@ export const reportService = {
   },
 
   async getTaxGstReport(orgId: string, filter?: ReportFilter): Promise<ReportResult> {
-    const snap = await getDocs(query(collection(db, 'invoices'), where('organizationId', '==', orgId)));
-    let list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Invoice));
+    let list = await fetchOrgDocs<Invoice>('invoices', orgId);
 
     list = list.filter(i => i.status !== 'CANCELLED');
     if (filter?.startDate) list = list.filter(i => (i.invoiceDate || i.createdAt || '') >= filter.startDate!);

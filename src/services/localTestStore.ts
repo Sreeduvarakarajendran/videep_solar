@@ -2027,6 +2027,29 @@ class LocalTestStore {
   }
 
   // ---------------------------------------------------------------------------
+  // AUDIT LOG METHODS
+  // ---------------------------------------------------------------------------
+  public logAudit(log: AuditLog): AuditLog {
+    if (!this.db) this.resetToDefaultSyntheticData();
+    if (!this.db!.auditLogs) this.db!.auditLogs = [];
+    this.db!.auditLogs.unshift(log);
+    this.persist();
+    return log;
+  }
+
+  public getAuditLogs(): AuditLog[] {
+    return [...(this.db?.auditLogs || [])];
+  }
+
+  public getOpportunities(): Opportunity[] {
+    return [...(this.db?.opportunities || [])];
+  }
+
+  public getStockMovements(): StockMovement[] {
+    return [...(this.db?.stockMovements || [])];
+  }
+
+  // ---------------------------------------------------------------------------
   // DYNAMIC DASHBOARD METRICS CALCULATION (DERIVED FROM LOCAL RECORDS)
   // ---------------------------------------------------------------------------
   public getDynamicDashboardMetrics(): DashboardMetrics {

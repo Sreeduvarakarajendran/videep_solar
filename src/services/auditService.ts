@@ -36,13 +36,15 @@ export const auditService = {
     entry: Omit<AuditLog, 'id' | 'timestamp'> & { timestamp?: string }
   ): Promise<AuditLog | null> {
     if (localTestStore.isTestModeActive()) {
-      return {
+      const logRecord: AuditLog = {
         ...entry,
-        id: `local_audit_${Date.now()}`,
+        id: `local_audit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         timestamp: entry.timestamp || new Date().toISOString(),
         previousData: entry.previousData || null,
         newData: entry.newData || null,
       };
+      localTestStore.logAudit(logRecord);
+      return logRecord;
     }
     try {
       if (!entry.organizationId) {
@@ -75,7 +77,48 @@ export const auditService = {
     filter?: AuditLogFilter
   ): Promise<AuditLog[]> {
     if (localTestStore.isTestModeActive()) {
-      return [];
+      let logs = localTestStore.getAuditLogs();
+      logs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+      if (filter) {
+        if (filter.module && filter.module !== 'ALL') {
+          logs = logs.filter(l => l.module === filter.module);
+        }
+        if (filter.action && filter.action !== 'ALL') {
+          logs = logs.filter(l => l.action.toLowerCase().includes(filter.action!.toLowerCase()));
+        }
+        if (filter.userId && filter.userId !== 'ALL') {
+          logs = logs.filter(l => l.userId === filter.userId);
+        }
+        if (filter.recordId) {
+          logs = logs.filter(l => 
+            l.recordId === filter.recordId || 
+            (l.recordNumber && l.recordNumber.toLowerCase().includes(filter.recordId!.toLowerCase()))
+          );
+        }
+        if (filter.startDate) {
+          const start = new Date(filter.startDate).getTime();
+          logs = logs.filter(l => new Date(l.timestamp).getTime() >= start);
+        }
+        if (filter.endDate) {
+          const end = new Date(filter.endDate).getTime() + 86400000;
+          logs = logs.filter(l => new Date(l.timestamp).getTime() <= end);
+        }
+        if (filter.search) {
+          const s = filter.search.toLowerCase();
+          logs = logs.filter(l => 
+            (l.userName && l.userName.toLowerCase().includes(s)) ||
+            (l.recordNumber && l.recordNumber.toLowerCase().includes(s)) ||
+            (l.recordId && l.recordId.toLowerCase().includes(s)) ||
+            (l.details && l.details.toLowerCase().includes(s)) ||
+            (l.action && l.action.toLowerCase().includes(s))
+          );
+        }
+        if (filter.limit && filter.limit > 0) {
+          logs = logs.slice(0, filter.limit);
+        }
+      }
+      return logs;
     }
     try {
       const q = query(
