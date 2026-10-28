@@ -99,7 +99,7 @@ export const QuotationPDFDocument: React.FC<QuotationPDFDocumentProps> = ({
             <div>
               <span className="text-slate-500">Date:</span>{' '}
               <span className="font-semibold text-slate-800">
-                {new Date(quotation.createdAt).toLocaleDateString('en-IN', {
+                {new Date(quotation.createdAt || Date.now()).toLocaleDateString('en-IN', {
                   day: '2-digit',
                   month: 'short',
                   year: 'numeric'
@@ -222,7 +222,7 @@ export const QuotationPDFDocument: React.FC<QuotationPDFDocumentProps> = ({
                   {item.unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono text-slate-600">
-                  {item.discount > 0 ? `${item.discount}%` : '-'}
+                  {(item.discount || 0) > 0 ? `${item.discount}%` : '-'}
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono text-slate-600">
                   {item.taxRate}%

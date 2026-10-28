@@ -132,28 +132,37 @@ export const quotationService = {
       isDefault: true,
       isActive: true,
       companyInfo: {
-        name: 'VIDEEP SOLAR SYSTEMS PRIVATE LIMITED',
+        name: 'VIDEEP SOLAR SYSTEMS',
         tagline: 'Leading Solar EPC, Rooftop Power Plants & Energy Solutions',
-        address: '402, Titanium City Centre, Anand Nagar Road, Prahlad Nagar, Ahmedabad, Gujarat - 380015',
-        phone: '+91 98250 12345 / +91 79 4001 2345',
+        address: 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU',
+        phone: '+91 98421 99887 / +91 422 245 1234',
         email: 'sales@videepsolar.com',
         website: 'https://videepsolar.com',
-        gstin: '24AAACV1234A1Z7',
-        pan: 'AAACV1234A',
+        gstin: '33AWHPJ4746N1Z6',
+        pan: 'AWHPJ4746N',
         bankDetails: {
-          bankName: 'HDFC Bank Ltd',
-          accountName: 'VIDEEP SOLAR SYSTEMS PVT LTD',
-          accountNumber: '50200088992211',
-          ifscCode: 'HDFC0001234',
-          branch: 'Prahlad Nagar Branch, Ahmedabad',
+          bankName: 'KARUR VYSYA BANK',
+          accountName: 'VIDEEP SOLAR SYSTEMS',
+          accountNumber: '1748010000000750',
+          ifscCode: 'KVBL0001748',
+          branch: 'Saravanampatti Branch, Coimbatore',
         },
       },
       defaultTerms: [
-        'Payment Terms: 20% Advance on order confirmation, 70% against delivery of modules & inverters, 10% post-commissioning & net-metering.',
-        'Delivery & Installation: 3 to 4 weeks from date of advance receipt and site clearance.',
-        'Warranty: 25-Year Performance Warranty on Solar PV Modules (Tier-1 Mono PERC), 5-Year Standard Warranty on Grid-Tied Inverter, 5-Year Workmanship Warranty.',
-        'Net Metering: Net metering liaison and CEIG / DISCOM inspection approvals included as per Gujarat Solar Policy 2021.',
-        'Civil & Rooftop Clearance: Shadow-free roof area, water connection, and 3-phase electricity for testing to be provided by client.',
+        '1. Payment Terms: 20% advance upon order booking, 70% against delivery of solar modules and inverter, 10% post-commissioning and net-metering synchronization.',
+        '2. Delivery & Installation: Turnkey installation will be completed within 21 to 30 working days from date of advance receipt and site readiness.',
+        '3. Solar PV Module Warranty: 25 Years linear performance warranty and 12 years limited product workmanship warranty as per Tier-1 OEM standards.',
+        '4. Solar Grid Inverter Warranty: 5 Years standard manufacturer replacement warranty, extendable up to 10 years.',
+        '5. Mounting Structure Guarantee: Hot-dip galvanized structure with minimum 80-micron coating guaranteed against corrosion for 10 years.',
+        '6. Net Metering Liaison: Preparation and submission of documentation, DISCOM registration, CEIG safety inspections, and bi-directional meter synchronization are fully liaised by Videep Solar.',
+        '7. Rooftop & Water Availability: Customer shall provide unobstructed shadow-free roof area, permanent single/three-phase construction power, and pressurized water connection for testing and panel maintenance.',
+        '8. Civil Infrastructure: Pre-cast concrete ballast blocks or anchor fastening will be executed without puncturing the roof slab or violating building structural stability.',
+        '9. DISCOM & Grid Approvals: Meter replacement fees, enhancement charges, or DISCOM security deposits (if levied directly by the utility) shall be borne by the customer.',
+        '10. Central National DBT Subsidy: Direct Benefit Transfer (DBT) subsidy will be credited directly to the customer bank account via PM Surya Ghar National Portal subject to DISCOM inspection approvals.',
+        '11. Price Validity: Quotation prices are firm and valid for 15 calendar days from the date of issuance.',
+        '12. Safety & Compliance: All engineering, AC/DC cabling, earthing pits, and surge protection adhere strictly to CEA / MNRE technical specifications.',
+        '13. Insurance & Transit: All equipment is covered under transit insurance until safe delivery and offloading at the customer installation premises.',
+        '14. Force Majeure: Delays caused by natural calamities, grid shutdown, or statutory DISCOM portal moratoriums shall extend the project completion schedule proportionally.',
       ],
       defaultConditions: [
         'Prices quoted are valid for 15 days from quotation issue date.',
@@ -391,7 +400,7 @@ export const quotationService = {
     const snap = await getDocs(q);
 
     const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Quotation));
-    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return list.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
   },
 
   /**
@@ -604,7 +613,7 @@ export const quotationService = {
     const snap = await getDocs(q);
 
     const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as SalesOrder));
-    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return list.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
   },
 
   /**
@@ -640,5 +649,30 @@ export const quotationService = {
 
     await updateDoc(docRef, sanitizeData(updates));
     return { ...current, ...updates };
+  },
+
+  /**
+   * Record WhatsApp dispatch telemetry on Quotation
+   */
+  async recordWhatsAppDispatch(
+    quotationId: string,
+    user: { uid: string; name: string },
+    destinationNumber: string
+  ): Promise<Quotation> {
+    const quoteRef = doc(db, 'quotations', quotationId);
+    const snap = await getDoc(quoteRef);
+    if (!snap.exists()) throw new Error('Quotation not found');
+
+    const now = new Date().toISOString();
+    const updates: Partial<Quotation> = {
+      whatsappSent: true,
+      whatsappSentAt: now,
+      whatsappSentTo: destinationNumber,
+      updatedAt: now,
+      updatedBy: user.uid,
+    };
+
+    await updateDoc(quoteRef, sanitizeData(updates));
+    return { id: snap.id, ...snap.data(), ...updates } as Quotation;
   }
 };

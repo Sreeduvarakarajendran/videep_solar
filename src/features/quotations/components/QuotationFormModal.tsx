@@ -209,14 +209,14 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
           setSelectedTemplateId(quotationToEdit.templateId || activeTmpl?.id || '');
 
           setItems(quotationToEdit.items.map(it => ({
-            id: it.id,
+            id: it.id || String(Math.random()),
             productId: it.productId,
             productName: it.productName,
             description: it.description || '',
             hsnSacCode: it.hsnSacCode || '',
             quantity: it.quantity,
             unitPrice: it.unitPrice,
-            discount: it.discount,
+            discount: it.discount || 0,
             taxRate: it.taxRate,
           })));
         } else {
