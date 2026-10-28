@@ -1,3 +1,6 @@
+// Ensure Electron processes spawned from IDE terminal do not inherit ELECTRON_RUN_AS_NODE
+delete process.env.ELECTRON_RUN_AS_NODE;
+
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import electron from 'vite-plugin-electron'
@@ -11,6 +14,9 @@ export default defineConfig({
       {
         // Main process entry file
         entry: 'electron/main.ts',
+        onstart(options) {
+          options.startup()
+        },
         vite: {
           build: {
             outDir: 'dist-electron',
