@@ -1,6 +1,6 @@
-import { calculateQuotation, validateQuotationCalculation } from '../src/lib/quotationCalculator';
-import { quotationService } from '../src/services/quotationService';
-import type { AppNotification, NotificationType, NotificationPriority } from '../src/types/notification.types';
+import { calculateQuotation, validateQuotationCalculation } from '../src/lib/quotationCalculator.ts';
+import { quotationService } from '../src/services/quotationService.ts';
+import type { AppNotification, NotificationType, NotificationPriority } from '../src/types/notification.types.ts';
 import { jsPDF } from 'jspdf';
 
 async function runFivePageQuotationTests() {

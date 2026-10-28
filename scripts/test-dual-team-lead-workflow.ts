@@ -1,11 +1,11 @@
 import assert from 'node:assert';
-import { crmService } from '../src/services/crmService';
-import { DEFAULT_ROLE_PERMISSIONS } from '../src/types/auth.types';
+import { crmService } from '../src/services/crmService.ts';
+import { DEFAULT_ROLE_PERMISSIONS } from '../src/types/auth.types.ts';
 import type { 
   Lead, 
   SalesOrderFormData, 
   SiteSurveyChecklistData 
-} from '../src/types/crm.types';
+} from '../src/types/crm.types.ts';
 
 console.log('========================================================================');
 console.log('☀️  VIDEEP SOLAR SYSTEMS — DUAL-TEAM WORKFLOW TEST SUITE');
