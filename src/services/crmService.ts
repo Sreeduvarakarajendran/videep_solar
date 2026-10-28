@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { notificationService } from './notificationService';
+import { auditService } from './auditService';
 import type { 
   Lead, 
   LeadStatus, 
@@ -222,6 +223,22 @@ export const crmService = {
     };
 
     await setDoc(leadRef, sanitizeData(lead));
+
+    try {
+      await auditService.logAction({
+        organizationId: lead.organizationId,
+        userId: user.uid,
+        userName: user.name,
+        action: 'LEAD_CREATE',
+        module: 'CRM',
+        recordId: lead.id,
+        recordNumber: lead.leadNumber,
+        details: `Created lead ${lead.leadNumber} (${lead.contactPerson || lead.companyName})`,
+        newData: sanitizeData(lead),
+      });
+    } catch {
+      // Non-blocking audit log
+    }
 
     // Also persist initial activity in top-level activities collection for multi-entity reporting
     try {

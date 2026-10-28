@@ -1639,6 +1639,10 @@ class LocalTestStore {
     } catch {}
   }
 
+  public setTestModeActive(active: boolean) {
+    this.setTestMode(active);
+  }
+
   public resetToDefaultSyntheticData() {
     this.db = getInitialSyntheticData();
     this.persist();
@@ -1970,6 +1974,12 @@ class LocalTestStore {
       const invIdx = this.db.invoices.findIndex(i => i.id === input.invoiceId || i.invoiceNumber === input.invoiceNumber);
       if (invIdx !== -1) {
         const inv = this.db.invoices[invIdx];
+        const currentOutstanding = inv.outstandingAmount ?? ((inv.grandTotal || 0) - (inv.paidAmount || 0));
+        if (Number(input.amount || 0) > currentOutstanding) {
+          const err = new Error(`Overpayment rejected! Payment amount ₹${input.amount} exceeds invoice outstanding balance of ₹${currentOutstanding}.`);
+          err.name = 'OverpaymentError';
+          throw err;
+        }
         const newPaid = (inv.paidAmount || 0) + Number(input.amount || 0);
         const newOutstanding = Math.max(0, (inv.grandTotal || 0) - newPaid);
         inv.paidAmount = newPaid;

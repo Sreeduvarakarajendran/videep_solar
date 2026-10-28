@@ -11,6 +11,7 @@ import {
   runTransaction
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { auditService } from './auditService';
 import type { 
   Product, 
   Category, 
@@ -673,7 +674,7 @@ export const inventoryService = {
     const soRef = doc(db, 'salesOrders', input.salesOrderId);
 
     try {
-      return await runTransaction(db, async (transaction) => {
+      const result = await runTransaction(db, async (transaction) => {
       // 1. Verify Sales Order exists
       const soSnap = await transaction.get(soRef);
       if (!soSnap.exists()) {
@@ -870,6 +871,25 @@ export const inventoryService = {
         salesOrderStatus: 'RESERVED',
       };
     });
+
+    try {
+      for (const res of result.reservations) {
+        await auditService.logAction({
+          organizationId: input.organizationId,
+          userId: user.uid,
+          userName: user.name,
+          action: 'STOCK_RESERVE',
+          module: 'INVENTORY',
+          recordId: res.id,
+          recordNumber: res.reservationNumber,
+          details: `Reserved ${res.quantity} units of ${res.productName} for order #${input.salesOrderNumber}`,
+        });
+      }
+    } catch {
+      // Non-blocking audit logging
+    }
+
+    return result;
     } catch (err) {
       if (err instanceof ShortageError) {
         try {

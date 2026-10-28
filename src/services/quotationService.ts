@@ -19,6 +19,7 @@ import type {
 } from '../types';
 import { calculateQuotation, validateQuotationCalculation } from '../lib/quotationCalculator';
 import { crmService } from './crmService';
+import { auditService } from './auditService';
 
 /**
  * Strips undefined properties recursively so Firestore does not reject documents
@@ -584,6 +585,33 @@ export const quotationService = {
       updatedAt: now,
     };
     await updateDoc(quoteRef, sanitizeData(quoteUpdates));
+
+    try {
+      await auditService.logAction({
+        organizationId: quotation.organizationId,
+        userId: user.uid,
+        userName: user.name,
+        action: 'QUOTATION_ACCEPT',
+        module: 'SALES',
+        recordId: quotation.id,
+        recordNumber: quotation.quotationNumber,
+        details: `Quotation #${quotation.quotationNumber} accepted. Sales order #${salesOrderNumber} generated.`,
+      });
+
+      await auditService.logAction({
+        organizationId: salesOrder.organizationId,
+        userId: user.uid,
+        userName: user.name,
+        action: 'SALES_ORDER_CREATE',
+        module: 'SALES',
+        recordId: salesOrder.id,
+        recordNumber: salesOrder.salesOrderNumber,
+        details: `Sales Order #${salesOrder.salesOrderNumber} confirmed for ${salesOrder.customerName}`,
+        newData: sanitizeData(salesOrder),
+      });
+    } catch {
+      // Non-blocking audit logging
+    }
 
     // If quotation references a Lead, log the order in lead activity timeline
     if (quotation.leadId) {

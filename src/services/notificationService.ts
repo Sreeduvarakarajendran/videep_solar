@@ -80,10 +80,16 @@ export const notificationService = {
     }
     try {
       const targetUserId = userId || auth.currentUser?.uid;
-      const q = query(
-        collection(db, 'notifications'),
-        where('organizationId', '==', organizationId)
-      );
+      const q = targetUserId
+        ? query(
+            collection(db, 'notifications'),
+            where('organizationId', '==', organizationId),
+            where('recipientUserId', '==', targetUserId)
+          )
+        : query(
+            collection(db, 'notifications'),
+            where('organizationId', '==', organizationId)
+          );
 
       const snap = await getDocs(q);
       let notifs = snap.docs.map(d => d.data() as AppNotification);
