@@ -444,6 +444,62 @@ async function runInventoryVerification() {
   assert(mainStock.availableStock >= 0, 'Available stock must remain >= 0 under concurrency');
   console.log(`✔ Test 5: Concurrency locking verified: 1 succeeded, 1 rejected due to shortage. Available stock >= 0.`);
 
+  console.log('\n--- TEST 5.1: Section 36 Mandatory Concurrency Specification ---');
+  // Scenario: Product with Physical = 10, Reserved = 0 (Available = 10).
+  // Two users simultaneously attempt to reserve 7 units each.
+  // Exactly ONE must succeed. The other must fail with shortage.
+  // System MUST NEVER create: Physical = 10, Reserved = 14.
+  const concProduct: Product = {
+    id: 'prd_conc_panel_10',
+    organizationId: orgId,
+    sku: 'CONC-PANEL-550W',
+    name: 'Mandatory Concurrency 550W Mono PERC Panel',
+    category: 'Solar Panels',
+    categoryId: 'cat_panels',
+    unit: 'NOS',
+    purchasePrice: 12000,
+    sellingPrice: 15500,
+    taxRate: 12,
+    minStockLevel: 5,
+    reorderLevel: 5,
+    isActive: true,
+    serialTracked: true,
+    totalPhysicalStock: 0,
+    totalReservedStock: 0,
+    totalAvailableStock: 0,
+    totalDamagedStock: 0,
+    totalInTransitStock: 0,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    createdBy: testUser.uid,
+  };
+  productStore.set(concProduct.id, concProduct);
+  await engine.addStockInward(concProduct.id, 'loc_wh_main', 10, 'GRN-CONC-001');
+
+  const stockBefore = locationStockStore.get(getLocationStockKey(concProduct.id, 'loc_wh_main'))!;
+  assert.strictEqual(stockBefore.physicalStock, 10);
+  assert.strictEqual(stockBefore.reservedStock, 0);
+  assert.strictEqual(stockBefore.availableStock, 10);
+
+  // User A requests 7, User B requests 7 simultaneously
+  const [resA, resB] = await Promise.all([
+    engine.reserveStock(concProduct.id, 'loc_wh_main', 7, 'so_spec_a', 'SO-SPEC-A', testUser),
+    engine.reserveStock(concProduct.id, 'loc_wh_main', 7, 'so_spec_b', 'SO-SPEC-B', testUserB),
+  ]);
+
+  const concSuccess = [resA, resB].filter(r => r.success).length;
+  const concFailure = [resA, resB].filter(r => !r.success).length;
+  assert.strictEqual(concSuccess, 1, 'Only one 7-unit reservation may succeed from 10 available');
+  assert.strictEqual(concFailure, 1, 'The competing 7-unit reservation must be rejected due to deficit');
+
+  const stockAfter = locationStockStore.get(getLocationStockKey(concProduct.id, 'loc_wh_main'))!;
+  assert.strictEqual(stockAfter.physicalStock, 10, 'Physical stock must remain 10');
+  assert.strictEqual(stockAfter.reservedStock, 7, 'Reserved stock must be exactly 7, NEVER 14');
+  assert.strictEqual(stockAfter.availableStock, 3, 'Available stock must be exactly 3 (10 - 7 = 3)');
+  assert.notStrictEqual(stockAfter.reservedStock, 14, 'System must NEVER create Reserved = 14');
+  console.log('✔ Test 5.1: Mandatory Concurrency verified: Physical=10, Reserved=7 (NOT 14), Available=3. Competing 7-unit reservation rejected.');
+
+
   console.log('\n--- TEST 6: Inter-Warehouse Stock Transfer (Location A -> Location B) ---');
   // First inward 10 units of an inverter to Coimbatore
   const inverter: Product = {
@@ -520,11 +576,11 @@ async function runInventoryVerification() {
   const totalValue = allProds.reduce((sum, p) => sum + (p.totalPhysicalStock * p.purchasePrice), 0);
   const lowStockCount = allProds.filter(p => p.status === 'LOW_STOCK').length;
 
-  assert.strictEqual(totalProducts, 2);
-  assert.strictEqual(totalPhysical, 18); // 10 panels + 8 inverters
+  assert.strictEqual(totalProducts, 3);
+  assert.strictEqual(totalPhysical, 28); // 10 panels + 8 inverters + 10 concPanels
   assert.strictEqual(totalAvailable, totalPhysical - totalReserved);
   assert(totalValue > 0);
-  assert.strictEqual(lowStockCount, 2);
+  assert.strictEqual(lowStockCount, 3);
 
   console.log(`   Total Products: ${totalProducts}`);
   console.log(`   Total Physical Stock: ${totalPhysical}`);
