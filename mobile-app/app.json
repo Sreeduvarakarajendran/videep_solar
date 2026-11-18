@@ -9,6 +9,7 @@
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "updates": {
+      "url": "https://u.expo.dev/75f42f65-aa5a-42e8-a544-cc70d93e3a11",
       "enabled": true,
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
@@ -42,7 +43,11 @@
         "ACCESS_COARSE_LOCATION",
         "READ_EXTERNAL_STORAGE",
         "WRITE_EXTERNAL_STORAGE",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {
@@ -75,7 +80,19 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "android": "development",
+          "ios": "development",
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "75f42f65-aa5a-42e8-a544-cc70d93e3a11"
+      }
+    },
+    "owner": "sreeduvaraka"
   }
 }
-
