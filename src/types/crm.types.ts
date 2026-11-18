@@ -17,15 +17,106 @@ export type LeadSource =
   | 'Digital Ads'
   | 'Other';
 
-export type LeadStatus = 
-  | 'NEW'
-  | 'ASSIGNED'
-  | 'CONTACTED'
-  | 'FOLLOW_UP'
+export type LeadWorkflowStage =
+  | 'TELECALLING'
+  | 'SALES_ASSIGNED'
+  | 'INITIAL_SO_COMPLETED'
+  | 'QUOTATION_PREPARED'
+  | 'PENDING_ADMIN_APPROVAL'
+  | 'ADMIN_APPROVED'
+  | 'TECHNICAL_ASSIGNED'
+  | 'SURVEY_COMPLETED'
+  | 'CUSTOMER_REVIEW'
+  | 'CUSTOMER_APPROVED'
+  | 'CUSTOMER_REJECTED'
+  | 'REVISION_REQUESTED'
+  | 'FINAL_SO_CREATED';
+
+export type TelecallingCallStatus =
+  | 'NOT_CALLED'
+  | 'CONNECTED'
+  | 'NO_ANSWER'
+  | 'CALLBACK_SCHEDULED'
   | 'QUALIFIED'
-  | 'OPPORTUNITY'
-  | 'WON'
-  | 'LOST'
+  | 'DISQUALIFIED';
+
+export type CustomerAcceptanceStatus =
+  | 'AWAITING_CUSTOMER_RESPONSE'
+  | 'CUSTOMER_APPROVED'
+  | 'CUSTOMER_REJECTED'
+  | 'REVISION_REQUESTED';
+
+export interface TelecallingDetails {
+  callStatus: TelecallingCallStatus;
+  lastCalledAt?: string;
+  callRemarks?: string;
+  telecallerId?: string;
+  telecallerName?: string;
+  selfHandled?: boolean;
+  selfHandledAt?: string;
+  assignedSalespersonId?: string;
+  assignedSalespersonName?: string;
+  handoffAt?: string;
+  callCount?: number;
+}
+
+export interface GeoLocationRecord {
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number;
+  capturedAt: string;
+  capturedBy: string;
+  capturedByName?: string;
+  captureMethod: 'GPS' | 'MANUAL';
+  addressLabel?: string;
+}
+
+export interface SalesPersonGps {
+  latitude: number | string;
+  longitude: number | string;
+  accuracyMeters?: number;
+  capturedAt: string;
+  capturedBy: string;
+  capturedByName: string;
+  isManual?: boolean;
+  captureMethod?: 'GPS' | 'MANUAL';
+  addressLabel?: string;
+}
+
+export interface CustomerAcceptanceDetails {
+  status: CustomerAcceptanceStatus;
+  updatedAt: string;
+  recordedBy: string;
+  recordedByName: string;
+  evidenceNote?: string;
+  evidenceUrl?: string;
+  rejectionReason?: string;
+  revisionNotes?: string;
+}
+
+export interface AssignmentHistoryEntry {
+  id: string;
+  role: string;
+  fromUserId?: string;
+  fromUserName?: string;
+  toUserId: string;
+  toUserName: string;
+  assignedBy: string;
+  assignedByName: string;
+  assignedAt: string;
+  mode?: 'ASSIGN' | 'SELF_HANDLE' | 'TRANSFER';
+  reason?: string;
+}
+
+export type LeadStatus = 
+  | 'NEW' 
+  | 'ASSIGNED'
+  | 'CONTACTED' 
+  | 'FOLLOW_UP' 
+  | 'QUALIFIED' 
+  | 'OPPORTUNITY' 
+  | 'WON' 
+  | 'LOST' 
   | 'CLOSED';
 
 export type LeadTemperature = 'COLD' | 'WARM' | 'HOT';
@@ -71,6 +162,89 @@ export interface ActivityTimelineItem {
 
 // --- Dual-Team & Phase 2 / Phase 3 Types ---
 
+export interface ConsumptionHistoryRecord {
+  assessmentDate?: string;
+  entryDate?: string;
+  status?: string;
+  kwh?: number;
+  kvah?: number;
+  demandOrPf?: string;
+  units: number;
+  ccCharges?: number;
+  electyTax?: number;
+  totalCharges?: number;
+  dueDate?: string;
+  amountPaid?: number;
+  receiptNo?: string;
+  date?: string;
+}
+
+export interface ExtractedElectricityServiceDetails {
+  // Customer Information
+  consumerName?: string;
+  consumerNumber?: string;
+  contactNumber?: string;
+  serviceAddress?: string;
+  region?: string;
+  circle?: string;
+  section?: string;
+  distribution?: string;
+
+  // Connection Information
+  serviceNumber?: string;
+  serviceStatus?: string;
+  phase?: string; // '1' or '3' or 'Single' or 'Three'
+  sanctionedLoad?: string; // e.g. '4 KW'
+  sanctionedLoadKw?: number;
+  meterNumber?: string;
+  tariffCode?: string; // e.g. 'LA1A / DOMESTIC'
+  serviceCategory?: string; // e.g. 'OTHERS'
+  consumerRating?: string;
+  discomDetails?: string;
+
+  // Additional Information
+  aadharStatus?: string;
+  gstNumber?: string;
+  panNumber?: string;
+  billMonth?: number | string;
+  billYear?: number | string;
+  electricityCharges?: number;
+  dueDate?: string;
+  accdAmount?: string;
+  mcdAmount?: string;
+  interestRate?: string;
+
+  // Consumption History & Average Monthly Units
+  consumptionHistory?: ConsumptionHistoryRecord[];
+  totalUnitsConsumed?: number;
+  numberOfMonthsConsidered?: number;
+  averageMonthlyConsumption?: number; // Sum of units / number of months
+  averageDailyConsumption?: number;
+
+  // Solar Eligibility Assessment
+  solarEligibilityStatus?: 'Eligible' | 'Conditional' | 'Pending Technical Verification' | 'Ineligible';
+  eligibilityRemarks?: string;
+
+  // Metadata
+  extractionDate: string;
+  confidenceScore?: number;
+  isScannedPdf?: boolean;
+  rawTextPreview?: string;
+}
+
+export interface ElectricityServiceDetailsPdf {
+  id: string;
+  fileName: string;
+  fileSize: number; // in bytes
+  fileUrl?: string; // base64 or blob URL or storage URL
+  uploadedAt: string;
+  uploadedBy: string;
+  uploadedByName: string;
+  status: 'UPLOADED' | 'PROCESSING' | 'EXTRACTED' | 'ERROR';
+  errorMessage?: string;
+  extractedData?: ExtractedElectricityServiceDetails;
+}
+
 export interface SalesOrderFormData {
   customerName: string;
   customerContactNumber: string;
@@ -94,6 +268,16 @@ export interface SalesOrderFormData {
   submittedAt?: string;
   submittedBy?: string;
   submittedByName?: string;
+
+  // Linked PDF Autofill Meta
+  serviceDetailsPdfId?: string;
+  serviceDetailsPdfName?: string;
+  totalUnitsConsumed?: string;
+  numberOfMonthsConsidered?: string;
+  solarEligibilityStatus?: string;
+  solarEligibilityRemarks?: string;
+  salesLocation?: GeoLocationRecord;
+  installationAddress?: string;
 }
 
 export type SalesOrderFormStatus = 'NOT_STARTED' | 'DRAFT' | 'COMPLETED' | 'SUBMITTED' | 'NEEDS_CORRECTION';
@@ -104,6 +288,9 @@ export interface SiteSurveyChecklistData {
   district: string;
   latitude?: string;
   longitude?: string;
+  gpsAccuracy?: number;
+  captureMethod?: 'GPS' | 'MANUAL';
+  siteLocation?: GeoLocationRecord;
   surveyorName: string;
   customerName: string;
   contactNumber: string;
@@ -192,6 +379,22 @@ export interface SiteSurveyChecklistData {
   completedAt?: string;
   completedBy?: string;
   completedByName?: string;
+
+  // Images, Videos & Site Documents
+  photos?: string[];
+  videos?: string[];
+  documents?: any[];
+
+  // Linked PDF Autofill Meta
+  serviceDetailsPdfId?: string;
+  serviceDetailsPdfName?: string;
+  averageMonthlyConsumption?: string;
+  totalUnitsConsumed?: string;
+  numberOfMonthsConsidered?: string;
+  solarEligibilityStatus?: string;
+  solarEligibilityRemarks?: string;
+  salesLocation?: GeoLocationRecord;
+  installationAddress?: string;
 }
 
 export type SiteSurveyFormStatus = 'NOT_STARTED' | 'DRAFT' | 'COMPLETED' | 'SUBMITTED' | 'IN_PROGRESS' | 'VISIT_SCHEDULED';
@@ -281,6 +484,7 @@ export interface Lead {
 
   assignedTo?: string | null; // userId
   assignedToName?: string | null;
+  assignedToEmail?: string | null;
   salesExecutiveId?: string;
   salesExecutiveName?: string;
   technicalEngineerId?: string;
@@ -324,13 +528,48 @@ export interface Lead {
   transferredByName?: string;
   transferReason?: string;
   transferHistory?: LeadTransferRecord[];
+  assignmentHistory?: AssignmentHistoryEntry[];
+  workflowStage?: LeadWorkflowStage;
+  telecallingDetails?: TelecallingDetails;
+  salesPersonGps?: SalesPersonGps;
+  salesLocation?: GeoLocationRecord;
+  siteLocation?: GeoLocationRecord;
+  siteSurveyId?: string;
+  siteLocationConfirmed?: boolean;
+  siteLocationConfirmedAt?: string;
+  customerAcceptanceStatus?: CustomerAcceptanceStatus;
+  customerAcceptanceDetails?: CustomerAcceptanceDetails;
   salesOrderId?: string;
+  salesOrderNumber?: string;
+  quotationId?: string;
+  quotationNumber?: string;
+  quotationStatus?: string;
+  adminApprovalStatus?: string;
+  quotationVersion?: number;
+
+  // Customer Electricity Service Details PDF
+  serviceDetailsPdf?: ElectricityServiceDetailsPdf;
 
   // Embedded Solar Feasibility & DISCOM Configs
   discomDetails?: DiscomSiteDetails;
   technicalConfig?: Partial<SolarTechnicalConfig>;
   surveyDetails?: SiteSurveyDetails;
   regulatoryConfig?: RegulatoryAndSubsidyConfig;
+
+  // Recycle Bin & Soft Deletion
+  isDeleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
+  deletedByName?: string;
+  deletionReason?: string;
+  restoredAt?: string;
+  restoredBy?: string;
+  restoredByName?: string;
+
+  // Installation Site Location (Generated from Sales GPS reverse-geocoding)
+  installationAddress?: string;
+  installationAddressSource?: 'SALES_GPS_REVERSE_GEOCODE' | 'MANUAL';
+  installationAddressGeocodedAt?: string;
 
   // Links
   opportunityId?: string;

@@ -29,24 +29,41 @@ function sanitizeData<T extends Record<string, any>>(obj: T): T {
 
 export const notificationService = {
   /**
-   * Create an in-app notification
+   * Create an in-app notification (with eventKey idempotency to prevent duplicates)
    */
   async createNotification(
     params: Omit<AppNotification, 'id' | 'createdAt' | 'isRead'>
   ): Promise<AppNotification> {
     if (localTestStore.isTestModeActive()) {
+      if (params.eventKey) {
+        const existing = localTestStore.getNotifications().find(n => (n as any).eventKey === params.eventKey);
+        if (existing) return existing;
+      }
       const saved = localTestStore.createNotification({
         organizationId: params.organizationId,
         recipientUserId: params.recipientUserId,
+        recipientRole: params.recipientRole,
+        eventKey: params.eventKey,
         title: params.title,
         message: params.message,
         type: params.type,
         link: params.link,
+        recordId: params.recordId,
+        recordNumber: params.recordNumber,
+        metadata: params.metadata,
         priority: params.priority || 'MEDIUM',
       });
       return saved;
     }
-    const notifRef = doc(collection(db, 'notifications'));
+
+    // Use deterministic document ID when eventKey is supplied so retries/races cannot duplicate notifications
+    const safeDocId = params.eventKey
+      ? `notif_${params.eventKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120)}`
+      : undefined;
+    const notifRef = safeDocId
+      ? doc(db, 'notifications', safeDocId)
+      : doc(collection(db, 'notifications'));
+
     const notif: AppNotification = {
       ...params,
       id: notifRef.id,
@@ -54,7 +71,7 @@ export const notificationService = {
       createdAt: new Date().toISOString(),
     };
 
-    await setDoc(notifRef, sanitizeData(notif));
+    await setDoc(notifRef, sanitizeData(notif), { merge: false });
     return notif;
   },
 
@@ -80,25 +97,21 @@ export const notificationService = {
     }
     try {
       const targetUserId = userId || auth.currentUser?.uid;
-      const q = targetUserId
-        ? query(
-            collection(db, 'notifications'),
-            where('organizationId', '==', organizationId),
-            where('recipientUserId', '==', targetUserId)
-          )
-        : query(
-            collection(db, 'notifications'),
-            where('organizationId', '==', organizationId)
-          );
+      const normalizedRole = userRole ? userRole.toUpperCase() : '';
+      const q = query(
+        collection(db, 'notifications'),
+        where('organizationId', '==', organizationId)
+      );
 
       const snap = await getDocs(q);
       let notifs = snap.docs.map(d => d.data() as AppNotification);
 
-      if (targetUserId) {
+      if (targetUserId || normalizedRole) {
         notifs = notifs.filter(n => {
           if (!n.recipientUserId || n.recipientUserId === 'ALL') return true;
-          if (n.recipientUserId === targetUserId) return true;
-          if ((userRole === 'ADMIN' || userRole === 'admin') && (n.recipientUserId === 'ADMIN' || n.type === 'QUOTATION_APPROVAL_REQUIRED')) return true;
+          if (targetUserId && n.recipientUserId === targetUserId) return true;
+          if (normalizedRole && (n.recipientUserId === normalizedRole || n.recipientRole === normalizedRole)) return true;
+          if (normalizedRole === 'ADMIN' && (n.recipientUserId === 'ADMIN' || n.type === 'QUOTATION_APPROVAL_REQUIRED')) return true;
           return false;
         });
       }
@@ -138,12 +151,14 @@ export const notificationService = {
 
     return onSnapshot(q, (snap) => {
       let notifs = snap.docs.map(d => d.data() as AppNotification);
+      const normalizedRole = userRole ? userRole.toUpperCase() : '';
 
-      if (targetUserId) {
+      if (targetUserId || normalizedRole) {
         notifs = notifs.filter(n => {
           if (!n.recipientUserId || n.recipientUserId === 'ALL') return true;
-          if (n.recipientUserId === targetUserId) return true;
-          if ((userRole === 'ADMIN' || userRole === 'admin') && (n.recipientUserId === 'ADMIN' || n.type === 'QUOTATION_APPROVAL_REQUIRED')) return true;
+          if (targetUserId && n.recipientUserId === targetUserId) return true;
+          if (normalizedRole && (n.recipientUserId === normalizedRole || n.recipientRole === normalizedRole)) return true;
+          if (normalizedRole === 'ADMIN' && (n.recipientUserId === 'ADMIN' || n.type === 'QUOTATION_APPROVAL_REQUIRED')) return true;
           return false;
         });
       }
@@ -160,12 +175,19 @@ export const notificationService = {
    * Mark a single notification as read
    */
   async markAsRead(notificationId: string): Promise<void> {
+    return this.setReadStatus(notificationId, true);
+  },
+
+  /**
+   * Toggle or explicitly set notification read/unread status
+   */
+  async setReadStatus(notificationId: string, isRead: boolean): Promise<void> {
     if (localTestStore.isTestModeActive()) {
-      localTestStore.markNotificationRead(notificationId);
+      localTestStore.setNotificationReadStatus(notificationId, isRead);
       return;
     }
     const notifRef = doc(db, 'notifications', notificationId);
-    await updateDoc(notifRef, { isRead: true });
+    await updateDoc(notifRef, { isRead });
   },
 
   /**
@@ -437,5 +459,221 @@ export const notificationService = {
       recordId: params.invoiceId,
       recordNumber: params.invoiceNumber,
     });
+  },
+
+  async notifyNewLeadToTelecalling(params: {
+    organizationId: string;
+    leadId: string;
+    leadNumber: string;
+    customerName: string;
+    systemType?: string;
+    location?: string;
+  }): Promise<void> {
+    await this.createNotification({
+      organizationId: params.organizationId,
+      recipientUserId: 'TELECALLING',
+      recipientRole: 'TELECALLING',
+      eventKey: `new_lead_telecalling_${params.leadId}`,
+      type: 'NEW_LEAD_TELECALLING',
+      priority: 'HIGH',
+      title: 'New Lead in Telecalling Queue',
+      message: `Lead ${params.leadNumber} (${params.customerName}${params.systemType ? ` • ${params.systemType}` : ''}${params.location ? ` • ${params.location}` : ''}) requires telecalling qualification.`,
+      link: '/crm/leads',
+      recordId: params.leadId,
+      recordNumber: params.leadNumber,
+    });
+  },
+
+  async notifyQuotationApprovedByAdmin(params: {
+    organizationId: string;
+    recipientUserId?: string;
+    quotationId: string;
+    quotationNumber: string;
+    customerName: string;
+    approvedByName: string;
+    leadId?: string;
+  }): Promise<void> {
+    await this.createNotification({
+      organizationId: params.organizationId,
+      recipientUserId: params.recipientUserId || 'SALES',
+      recipientRole: 'SALES',
+      eventKey: `quote_admin_approved_${params.quotationId}`,
+      type: 'QUOTATION_APPROVED',
+      priority: 'HIGH',
+      title: 'Quotation Admin Approved',
+      message: `Quotation #${params.quotationNumber} for ${params.customerName} was approved by ${params.approvedByName}. Proceed to Technical Assignment.`,
+      link: '/quotations',
+      recordId: params.quotationId,
+      recordNumber: params.quotationNumber,
+      metadata: { leadId: params.leadId },
+    });
+  },
+
+  async notifyTechnicalAssigned(params: {
+    organizationId: string;
+    engineerId: string;
+    leadId: string;
+    leadNumber: string;
+    customerName: string;
+    systemType?: string;
+  }): Promise<void> {
+    await this.createNotification({
+      organizationId: params.organizationId,
+      recipientUserId: params.engineerId,
+      recipientRole: 'TECHNICAL',
+      eventKey: `tech_assigned_${params.leadId}_${params.engineerId}`,
+      type: 'LEAD_ASSIGNED',
+      priority: 'HIGH',
+      title: 'New Site Survey Assigned',
+      message: `Lead ${params.leadNumber} (${params.customerName}${params.systemType ? ` • ${params.systemType}` : ''}) has been assigned for mobile Site Survey.`,
+      link: '/crm/leads',
+      recordId: params.leadId,
+      recordNumber: params.leadNumber,
+    });
+  },
+
+  async notifySiteSurveySubmitted(params: {
+    organizationId: string;
+    leadId: string;
+    leadNumber: string;
+    customerName: string;
+    salesUserId?: string;
+    surveyorName: string;
+  }): Promise<void> {
+    if (params.salesUserId) {
+      await this.createNotification({
+        organizationId: params.organizationId,
+        recipientUserId: params.salesUserId,
+        recipientRole: 'SALES',
+        eventKey: `survey_submitted_sales_${params.leadId}_${params.salesUserId}`,
+        type: 'SURVEY_SUBMITTED',
+        priority: 'HIGH',
+        title: 'Site Survey Completed',
+        message: `${params.surveyorName} completed Site Survey for Lead ${params.leadNumber} (${params.customerName}). Ready to share approved quotation with customer.`,
+        link: '/crm/leads',
+        recordId: params.leadId,
+        recordNumber: params.leadNumber,
+      });
+    }
+    await this.createNotification({
+      organizationId: params.organizationId,
+      recipientUserId: 'ADMIN',
+      recipientRole: 'ADMIN',
+      eventKey: `survey_submitted_admin_${params.leadId}`,
+      type: 'SURVEY_SUBMITTED',
+      priority: 'MEDIUM',
+      title: 'Site Survey Submitted',
+      message: `${params.surveyorName} submitted Site Survey for Lead ${params.leadNumber} (${params.customerName}).`,
+      link: '/crm/leads',
+      recordId: params.leadId,
+      recordNumber: params.leadNumber,
+    });
+  },
+
+  async notifyCustomerAcceptedQuotation(params: {
+    organizationId: string;
+    leadId: string;
+    leadNumber?: string;
+    quotationId: string;
+    quotationNumber: string;
+    customerName: string;
+    grandTotal: number;
+    salesUserId?: string;
+  }): Promise<void> {
+    const baseMsg = `Customer approved Quotation #${params.quotationNumber} for ${params.customerName} (₹${params.grandTotal.toLocaleString('en-IN')}). Final Sales Order creation is pending in Telecalling.`;
+    await this.createNotification({
+      organizationId: params.organizationId,
+      recipientUserId: 'TELECALLING',
+      recipientRole: 'TELECALLING',
+      eventKey: `cust_accepted_telecalling_${params.quotationId}`,
+      type: 'CUSTOMER_APPROVED',
+      priority: 'URGENT',
+      title: 'Customer Approved — Create Final Sales Order',
+      message: baseMsg,
+      link: '/crm/leads',
+      recordId: params.leadId,
+      recordNumber: params.quotationNumber,
+      metadata: { quotationId: params.quotationId, leadId: params.leadId },
+    });
+    if (params.salesUserId) {
+      await this.createNotification({
+        organizationId: params.organizationId,
+        recipientUserId: params.salesUserId,
+        recipientRole: 'SALES',
+        eventKey: `cust_accepted_sales_${params.quotationId}_${params.salesUserId}`,
+        type: 'CUSTOMER_APPROVED',
+        priority: 'HIGH',
+        title: 'Customer Approved Quotation',
+        message: baseMsg,
+        link: '/quotations',
+        recordId: params.quotationId,
+        recordNumber: params.quotationNumber,
+      });
+    }
+    await this.createNotification({
+      organizationId: params.organizationId,
+      recipientUserId: 'ADMIN',
+      recipientRole: 'ADMIN',
+      eventKey: `cust_accepted_admin_${params.quotationId}`,
+      type: 'CUSTOMER_APPROVED',
+      priority: 'HIGH',
+      title: 'Customer Approved Quotation',
+      message: baseMsg,
+      link: '/quotations',
+      recordId: params.quotationId,
+      recordNumber: params.quotationNumber,
+    });
+  },
+
+  async notifyFinalSalesOrderCreated(params: {
+    organizationId: string;
+    salesOrderId: string;
+    salesOrderNumber: string;
+    customerName: string;
+    grandTotal: number;
+    salesUserId?: string;
+  }): Promise<void> {
+    const msg = `Final Sales Order ${params.salesOrderNumber} confirmed for ${params.customerName} (₹${params.grandTotal.toLocaleString('en-IN')}). Ready for Inventory Reservation.`;
+    await this.createNotification({
+      organizationId: params.organizationId,
+      recipientUserId: 'ADMIN',
+      recipientRole: 'ADMIN',
+      eventKey: `final_so_admin_${params.salesOrderId}`,
+      type: 'FINAL_SALES_ORDER_CREATED',
+      priority: 'HIGH',
+      title: 'Final Sales Order Confirmed',
+      message: msg,
+      link: '/sales-orders',
+      recordId: params.salesOrderId,
+      recordNumber: params.salesOrderNumber,
+    });
+    await this.createNotification({
+      organizationId: params.organizationId,
+      recipientUserId: 'INVENTORY',
+      recipientRole: 'INVENTORY',
+      eventKey: `final_so_inventory_${params.salesOrderId}`,
+      type: 'FINAL_SALES_ORDER_CREATED',
+      priority: 'HIGH',
+      title: 'New Sales Order — Reserve Stock',
+      message: msg,
+      link: '/sales-orders',
+      recordId: params.salesOrderId,
+      recordNumber: params.salesOrderNumber,
+    });
+    if (params.salesUserId) {
+      await this.createNotification({
+        organizationId: params.organizationId,
+        recipientUserId: params.salesUserId,
+        recipientRole: 'SALES',
+        eventKey: `final_so_sales_${params.salesOrderId}_${params.salesUserId}`,
+        type: 'FINAL_SALES_ORDER_CREATED',
+        priority: 'MEDIUM',
+        title: 'Final Sales Order Confirmed',
+        message: msg,
+        link: '/sales-orders',
+        recordId: params.salesOrderId,
+        recordNumber: params.salesOrderNumber,
+      });
+    }
   }
 };

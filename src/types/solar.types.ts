@@ -2,7 +2,18 @@
  * Videep Solar Systems - Solar Domain Types & Configurable Contracts
  */
 
-export type SolarSystemType = 'ON_GRID' | 'OFF_GRID' | 'HYBRID' | 'SOLAR_PUMP';
+export type SolarSystemType = 
+  | 'Off-Grid (Battery Only)'
+  | 'Solar Heater'
+  | 'Solar Street Light'
+  | 'Heat Pump'
+  | 'On-Grid (Net Meter)'
+  | 'Hybrid (Battery + Grid)'
+  | 'ON_GRID' 
+  | 'OFF_GRID' 
+  | 'HYBRID' 
+  | 'SOLAR_PUMP'
+  | string;
 
 export type ElectricalPhase = 'SINGLE_PHASE' | 'THREE_PHASE';
 
@@ -97,6 +108,9 @@ export interface SiteSurveyDetails {
   structureMountingFeasibility?: string; // Anchor bolt / Ballast / Rail clip
   siteLatitude?: number;
   siteLongitude?: number;
+  locationAccuracyMeters?: number;
+  isLocationManuallyEntered?: boolean;
+  locationCapturedAt?: string;
   sitePhotoUrls?: string[];
   civilWorkRequired?: boolean;
   civilWorkNotes?: string;
@@ -120,4 +134,45 @@ export interface RegulatoryAndSubsidyConfig {
   subsidyAmountEstimated?: number;       // Calculated subsidy credit
   subsidyDisbursedAmount?: number;
   subsidyDisbursedDate?: string;
+}
+
+/**
+ * Quotation Page 3 Equipment & BOM Specifications
+ * Fully editable in Desktop Software & Mobile App
+ */
+export interface Page3ProductDetails {
+  solarModules?: {
+    productName: string;
+    brand: string;
+    model: string;
+    wattage: string;
+    quantity: number;
+    specifications?: string;
+  };
+  solarInverter?: {
+    productName: string;
+    brand: string;
+    model: string;
+    capacity: string;
+    quantity: number;
+    specifications?: string;
+  };
+  quantities?: {
+    solarModules?: string;
+    solarInverter?: string;
+    acdb?: string;
+    dcdb?: string;
+    lightningArrester?: string;
+    cables?: string;
+    mountingStructure?: string;
+    mc4Connectors?: string;
+    accessories?: string;
+    earthing?: string;
+  };
+  customRows?: Array<{
+    itemNo: number;
+    particulars: string;
+    specifications: string;
+    quantity: string;
+  }>;
 }

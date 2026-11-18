@@ -29,5 +29,11 @@
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
     "shortcutName": "Videep Solar Systems"
+  },
+  "publish": {
+    "provider": "github",
+    "owner": "Sreeduvarakarajendran",
+    "repo": "videep_solar",
+    "releaseType": "release"
   }
 }

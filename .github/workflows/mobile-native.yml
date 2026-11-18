@@ -1,0 +1,68 @@
+name: Android Native Build Pipeline (EAS Build)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_profile:
+        description: 'EAS Build Profile to generate'
+        required: true
+        type: choice
+        options:
+          - preview
+          - production
+          - development
+        default: preview
+  push:
+    tags:
+      - 'mobile-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-native-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-android-native:
+    name: Build Android (${{ github.event.inputs.build_profile || 'production' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: 1. Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 2. Set up Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: mobile-app/package-lock.json
+
+      - name: 3. Set up Expo & EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: 4. Install mobile dependencies
+        working-directory: mobile-app
+        run: npm ci
+
+      - name: 5. Typecheck mobile code
+        working-directory: mobile-app
+        run: npm run typecheck
+
+      - name: 6. Run mobile test suite
+        working-directory: mobile-app
+        run: npm test
+
+      - name: 7. Run EAS Android Build
+        working-directory: mobile-app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          PROFILE="${{ github.event.inputs.build_profile || 'production' }}"
+          echo "Starting EAS Build for Android with profile: $PROFILE"
+          npx eas-cli build --platform android --profile "$PROFILE" --non-interactive --no-wait

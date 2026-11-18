@@ -34,18 +34,50 @@ export const TechnicalTransferModal: React.FC<TechnicalTransferModalProps> = ({
 
   if (!isOpen || !lead) return null;
 
-  // Filter technical team members, with fallback to all members if none explicitly tagged
-  const technicalMembers = teamMembers.filter(
-    (m) => m.role === 'TECHNICAL' || (m as any).roleId === 'TECHNICAL'
-  );
-  const availableMembers = technicalMembers.length > 0 ? technicalMembers : teamMembers;
+  const sreedhuMember: UserProfile = {
+    uid: 'hnW1ylXHU7WX1aPtXgAg2SjWeuF3',
+    id: 'hnW1ylXHU7WX1aPtXgAg2SjWeuF3',
+    name: 'Sreedhu Varaka',
+    displayName: 'Sreedhu Varaka',
+    email: 'sreeduvaraka2003@gmail.com',
+    phone: '+91 94433 12345',
+    phoneNumber: '+91 94433 12345',
+    role: 'TECHNICAL',
+    roleId: 'role_technical',
+    active: true,
+    status: 'ACTIVE',
+    organizationId: lead.organizationId || 'org_videep_solar_main',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
 
-  const isPhase2Completed = lead.salesOrderFormStatus === 'COMPLETED';
+  // Filter technical team members, with fallback to all members if none explicitly tagged
+  const rawTech = teamMembers.filter(
+    (m) => m.role === 'TECHNICAL' || (m as any).roleId === 'TECHNICAL' || (m as any).roleId === 'role_technical' || (m as any).roleId?.includes?.('technical')
+  );
+  const technicalMembers = rawTech.length > 0 ? rawTech : teamMembers;
+
+  // Filter out any existing duplicate of Sreedhu so we can place him at the top
+  const otherMembers = technicalMembers.filter(
+    (m) => m.email?.toLowerCase() !== 'sreeduvaraka2003@gmail.com' && m.uid !== 'hnW1ylXHU7WX1aPtXgAg2SjWeuF3'
+  );
+
+  // Guarantee Sreedhu Varaka (sreeduvaraka2003@gmail.com) is always first and present
+  const availableMembers: UserProfile[] = [
+    sreedhuMember,
+    ...otherMembers,
+  ];
+
+  const isPhase2Completed = (lead.salesOrderFormStatus === 'COMPLETED' || lead.salesOrderFormStatus === 'SUBMITTED') && 
+    Boolean(lead.salesOrderForm && (lead.salesOrderForm.savedAt || lead.salesOrderForm.submittedAt));
+
+  // Technical assignment is allowed regardless of quotation status (DRAFT, PENDING_ADMIN_APPROVAL, APPROVED, CHANGES_REQUESTED, REJECTED)
+  const canTransfer = isPhase2Completed;
 
   const handleTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isPhase2Completed) {
-      setErrorMessage('Cannot transfer: Sales Order Form (Phase 2) must be completed and validated first.');
+      setErrorMessage('Please complete and save the Initial Sales Order Form before assigning to Technical.');
       return;
     }
     if (!selectedEngineerId) {
@@ -53,7 +85,7 @@ export const TechnicalTransferModal: React.FC<TechnicalTransferModalProps> = ({
       return;
     }
 
-    const engineer = teamMembers.find((m) => m.uid === selectedEngineerId);
+    const engineer = availableMembers.find((m) => m.uid === selectedEngineerId) || teamMembers.find((m) => m.uid === selectedEngineerId);
     const engineerName = engineer?.name || engineer?.displayName || 'Technical Engineer';
 
     setIsSubmitting(true);
@@ -112,17 +144,17 @@ export const TechnicalTransferModal: React.FC<TechnicalTransferModalProps> = ({
           </button>
         </div>
 
-        {/* Phase 2 Pre-Condition Check */}
-        {!isPhase2Completed ? (
+        {/* Pre-Condition Check: Initial SO Form */}
+        {!canTransfer ? (
           <div className="my-4 p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-3">
             <AlertCircle className="h-5 w-5 text-rose-400 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <p className="font-bold">Transfer Blocked: Phase 2 Incomplete</p>
+              <p className="font-bold">Transfer Blocked: Initial Sales Order Form Required</p>
               <p className="text-muted-foreground">
-                The Sales Order Form (Phase 2) must be validated and marked <strong>Completed</strong> before transferring the lead to a Technical Engineer.
+                Please complete and save the Initial Sales Order Form first before assigning a Technical Engineer.
               </p>
               <p className="text-muted-foreground">
-                Current Phase 2 Status: <span className="font-bold text-foreground">{lead.salesOrderFormStatus || 'Not Started'}</span>
+                SO Form: <span className="font-bold text-foreground">{lead.salesOrderFormStatus || 'Not Started'}</span>
               </p>
             </div>
           </div>
@@ -172,13 +204,13 @@ export const TechnicalTransferModal: React.FC<TechnicalTransferModalProps> = ({
               id="technicalEngineer"
               value={selectedEngineerId}
               onChange={(e) => setSelectedEngineerId(e.target.value)}
-              disabled={!isPhase2Completed || isSubmitting}
+              disabled={!canTransfer || isSubmitting}
               className="w-full px-3 py-2 bg-background border border-input rounded-xl text-xs text-foreground focus:ring-1 focus:ring-solar-500 outline-none cursor-pointer"
             >
               <option value="">-- Choose an Engineer --</option>
               {availableMembers.map((m) => (
                 <option key={m.uid} value={m.uid}>
-                  {m.name || m.displayName} ({m.role || 'Member'})
+                  {m.name || m.displayName} {m.email ? `(${m.email} • ${m.role || 'Member'})` : `(${m.role || 'Member'})`}
                 </option>
               ))}
             </select>
@@ -194,8 +226,8 @@ export const TechnicalTransferModal: React.FC<TechnicalTransferModalProps> = ({
               rows={3}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              disabled={!isPhase2Completed || isSubmitting}
-              placeholder="e.g. Sales order form completed. Customer requested site visit for roof measurement and EB transformer check..."
+              disabled={!canTransfer || isSubmitting}
+              placeholder="e.g. Sales order form completed and quotation admin approved. Ready for roof survey..."
               className="w-full px-3 py-2 bg-background border border-input rounded-xl text-xs text-foreground focus:ring-1 focus:ring-solar-500 outline-none resize-none"
             />
           </div>
@@ -212,18 +244,21 @@ export const TechnicalTransferModal: React.FC<TechnicalTransferModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={!isPhase2Completed || isSubmitting}
-              className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow-lg shadow-purple-900/30 transition-all cursor-pointer disabled:opacity-50"
+              disabled={!canTransfer || isSubmitting}
+              className="relative inline-flex items-center justify-center gap-2 px-6 py-2.5 min-h-[42px] min-w-[220px] rounded-xl font-bold text-sm tracking-wide text-white bg-purple-600 hover:bg-purple-700 active:bg-purple-800 disabled:opacity-60 disabled:cursor-not-allowed transition-all shadow-md shadow-purple-900/20 select-none overflow-visible z-10 cursor-pointer"
+              style={{ color: '#FFFFFF', backgroundColor: canTransfer && !isSubmitting ? '#7C3AED' : '#9CA3AF' }}
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Transferring...</span>
+                  <Loader2 className="h-4 w-4 animate-spin text-white shrink-0" />
+                  <span className="text-white font-bold text-sm">Transferring...</span>
                 </>
               ) : (
                 <>
-                  <UserCheck className="h-4 w-4" />
-                  <span>Confirm Transfer (Phase 3)</span>
+                  <UserCheck className="h-4 w-4 text-white shrink-0" />
+                  <span className="text-white font-bold text-sm whitespace-nowrap">
+                    Confirm Transfer (Phase 2)
+                  </span>
                 </>
               )}
             </button>

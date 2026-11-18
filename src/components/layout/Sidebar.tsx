@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import logoImg from '@/assets/logo.png';
 import { 
@@ -14,10 +14,10 @@ import {
   CreditCard, 
   BarChart3, 
   History, 
-  Settings,
+  UserCheck,
   ChevronLeft,
   ChevronRight,
-  UserCog
+  Settings
 } from 'lucide-react';
 import { useUIStore } from '@/stores/useUIStore';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -31,110 +31,144 @@ interface NavItem {
   section?: string;
 }
 
+const NAV_ITEMS: NavItem[] = [
+  // Dashboard (standalone top item)
+  { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+
+  // 1. SALES & PIPELINE
+  { label: 'CRM & Leads', path: '/crm/leads', icon: Users, permission: 'CRM_VIEW', section: 'SALES & PIPELINE' },
+  { label: 'Quotations', path: '/quotations', icon: FileText, permission: 'QUOTATION_VIEW', section: 'SALES & PIPELINE' },
+  { label: 'Sales Orders', path: '/sales-orders', icon: ShoppingBag, permission: 'SALES_ORDER_VIEW', section: 'SALES & PIPELINE' },
+
+  // 2. SUPPLY CHAIN
+  { label: 'Inventory', path: '/inventory', icon: Boxes, permission: 'INVENTORY_VIEW', section: 'SUPPLY CHAIN' },
+  { label: 'Dispatch', path: '/dispatch', icon: Truck, permission: 'INVENTORY_TRANSFER', section: 'SUPPLY CHAIN' },
+
+  // 3. FINANCIALS
+  { label: 'Invoices', path: '/billing/invoices', icon: Receipt, permission: 'BILLING_VIEW', section: 'FINANCE' },
+  { label: 'Payments', path: '/billing/payments', icon: CreditCard, permission: 'PAYMENT_VIEW', section: 'FINANCE' },
+
+  // 4. GOVERNANCE
+  { label: 'Reports', path: '/reports', icon: BarChart3, permission: 'REPORT_VIEW', section: 'GOVERNANCE' },
+  { label: 'Audit Trail', path: '/audit-logs', icon: History, permission: 'AUDIT_LOG_VIEW', section: 'GOVERNANCE' },
+
+  // 5. ADMINISTRATION
+  { label: 'Team Members', path: '/users', icon: UserCheck, permission: 'USER_MANAGE', section: 'ADMINISTRATION' },
+  { label: 'Roles & Access', path: '/roles', icon: ShieldCheck, permission: 'SETTINGS_MANAGE', section: 'ADMINISTRATION' },
+  { label: 'Permission Matrix', path: '/permissions', icon: Sliders, permission: 'SETTINGS_MANAGE', section: 'ADMINISTRATION' },
+  { label: 'Company Settings', path: '/settings', icon: Settings, permission: 'SETTINGS_MANAGE', section: 'ADMINISTRATION' },
+];
+
 export const Sidebar: React.FC = () => {
   const { sidebarCollapsed, toggleSidebar } = useUIStore();
-  const { hasPermission } = useAuthStore();
+  const { profile, hasPermission } = useAuthStore();
 
-  const navItems: NavItem[] = [
-    { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-    
-    // IAM & Access Control
-    { label: 'Team Members', path: '/users', icon: UserCog, permission: 'USER_MANAGE', section: 'IAM' },
-    { label: 'Roles & Access', path: '/roles', icon: ShieldCheck, permission: 'SETTINGS_MANAGE', section: 'IAM' },
-    { label: 'Permission Matrix', path: '/permissions', icon: Sliders, permission: 'SETTINGS_MANAGE', section: 'IAM' },
-    
-    // Business Operations
-    { label: 'CRM & Leads', path: '/crm/leads', icon: Users, permission: 'CRM_VIEW', section: 'SALES' },
-    { label: 'Quotations', path: '/quotations', icon: FileText, permission: 'QUOTATION_VIEW', section: 'SALES' },
-    { label: 'Sales Orders', path: '/sales-orders', icon: ShoppingBag, permission: 'SALES_ORDER_VIEW', section: 'SALES' },
-    { label: 'Inventory', path: '/inventory', icon: Boxes, permission: 'INVENTORY_VIEW', section: 'INVENTORY' },
-    { label: 'Dispatch', path: '/dispatch', icon: Truck, permission: 'INVENTORY_TRANSFER', section: 'INVENTORY' },
-    { label: 'Invoices', path: '/billing/invoices', icon: Receipt, permission: 'BILLING_VIEW', section: 'FINANCE' },
-    { label: 'Payments', path: '/billing/payments', icon: CreditCard, permission: 'PAYMENT_VIEW', section: 'FINANCE' },
-    
-    // Compliance & System
-    { label: 'Reports', path: '/reports', icon: BarChart3, permission: 'REPORT_VIEW', section: 'SYSTEM' },
-    { label: 'Audit Trail', path: '/audit-logs', icon: History, permission: 'AUDIT_LOG_VIEW', section: 'SYSTEM' },
-    { label: 'Settings', path: '/settings', icon: Settings, permission: 'SETTINGS_MANAGE', section: 'SYSTEM' },
-  ];
+  const userName = profile?.displayName || profile?.name || profile?.email?.split('@')[0] || 'User';
+  const userInitial = userName.charAt(0).toUpperCase();
+  const userRole = profile?.role || 'ADMIN';
+
+  const visibleItems = useMemo(
+    () => NAV_ITEMS.filter(item => !item.permission || hasPermission(item.permission)),
+    [hasPermission]
+  );
 
   return (
-    <aside className={`h-screen bg-navy-900 border-r border-navy-800 text-white transition-all duration-300 flex flex-col z-20 select-none shadow-xl ${
-      sidebarCollapsed ? 'w-16' : 'w-64'
+    <aside className={`h-full bg-white border-r border-slate-200 text-slate-700 transition-all duration-300 flex flex-col z-20 select-none ${
+      sidebarCollapsed ? 'w-16' : 'w-[195px]'
     }`}>
       {/* Brand Header */}
-      <div className="h-16 border-b border-navy-800 flex items-center justify-between px-3.5 bg-navy-950">
-        <div className="flex items-center gap-2 overflow-hidden">
-          <div className="bg-white p-1 rounded-lg shrink-0">
-            <img 
-              src={logoImg} 
-              alt="Videep Solar" 
-              className="h-8 object-contain"
-            />
-          </div>
-          {!sidebarCollapsed && (
-            <div className="flex flex-col min-w-0">
-              <span className="text-xs font-bold tracking-tight text-white uppercase truncate">
-                VIDEEP SOLAR
-              </span>
-              <span className="text-[9px] text-solar-400 font-bold tracking-wider uppercase">
-                Enterprise Suite
-              </span>
-            </div>
-          )}
+      <div className={`h-12 border-b border-slate-100 flex items-center justify-between ${sidebarCollapsed ? 'px-2' : 'px-3'} bg-white`}>
+        <div className="flex items-center overflow-hidden">
+          <img 
+            src={logoImg} 
+            alt="Videep Solar" 
+            className={`${sidebarCollapsed ? 'h-6 max-w-[26px] object-cover object-left' : 'h-[34px] max-w-[118px] object-contain'} w-auto transition-all`}
+          />
         </div>
 
         <button
           onClick={toggleSidebar}
-          className="text-slate-400 hover:text-white p-1 rounded-md hover:bg-navy-800 transition-colors cursor-pointer"
+          className="text-slate-400 hover:text-slate-700 p-1 rounded hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
-          {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+          {sidebarCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
         </button>
       </div>
 
-      {/* Nav Items List */}
-      <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-1">
-        {navItems.map((item, idx) => {
-          if (item.permission && !hasPermission(item.permission)) {
-            return null;
-          }
+      {/* Current User Card */}
+      {!sidebarCollapsed && (
+        <div className="p-2.5 mx-2 my-2 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center gap-2">
+          <div className="w-7 h-7 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-bold shrink-0 shadow-xs">
+            {userInitial}
+          </div>
+          <div className="flex flex-col min-w-0 flex-1">
+            <span className="text-[11px] font-semibold text-slate-800 truncate leading-tight">
+              {userName}
+            </span>
+            <span className="text-[9px] font-bold text-amber-700 bg-amber-100/90 px-1.5 py-0.2 rounded w-fit uppercase tracking-wider mt-0.5">
+              {userRole}
+            </span>
+          </div>
+        </div>
+      )}
 
+      {/* Nav Items List */}
+      <nav className="flex-1 overflow-y-auto py-1 px-2 space-y-0.5">
+        {visibleItems.map((item, idx) => {
           const Icon = item.icon;
-          const showSectionHeader = !sidebarCollapsed && item.section && (idx === 0 || navItems[idx - 1]?.section !== item.section);
+          const showSectionHeader = !sidebarCollapsed && item.section && (idx === 0 || visibleItems[idx - 1]?.section !== item.section);
 
           return (
             <React.Fragment key={item.path}>
               {showSectionHeader && (
-                <div className="pt-3 pb-1 px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                <div className="pt-2.5 pb-1 px-2 text-[9px] font-bold text-slate-400 uppercase tracking-wider">
                   {item.section}
                 </div>
               )}
               <NavLink
                 to={item.path}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
+                  `flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[11px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     isActive
-                      ? 'bg-solar-500 text-navy-950 font-bold shadow-md shadow-solar-500/20'
-                      : 'text-slate-300 hover:text-white hover:bg-navy-800/80'
+                      ? 'bg-amber-50/80 text-amber-700 font-bold border border-amber-500/40 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                   } ${sidebarCollapsed ? 'justify-center px-0' : ''}`
                 }
                 title={sidebarCollapsed ? item.label : undefined}
               >
-                <Icon className={`h-4 w-4 shrink-0`} />
-                {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                {({ isActive }) => (
+                  <>
+                    <Icon className={`h-3.5 w-3.5 shrink-0 ${
+                      isActive ? 'text-amber-600' : 'text-slate-500'
+                    }`} />
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                  </>
+                )}
               </NavLink>
             </React.Fragment>
           );
         })}
       </nav>
 
-      {/* Footer Info */}
-      {!sidebarCollapsed && (
-        <div className="p-3 border-t border-navy-800 text-[11px] text-slate-400 bg-navy-950">
-          <p className="font-bold text-slate-200">Videep Solar v1.0.0</p>
-          <p className="text-[10px] text-slate-500">Windows Desktop Edition</p>
-        </div>
-      )}
+      {/* Sidebar Footer with Live Status */}
+      <div className={`border-t border-slate-100 bg-slate-50/50 ${sidebarCollapsed ? 'p-2 flex justify-center' : 'p-2.5 flex items-center justify-between text-[10px] text-slate-500'}`}>
+        {!sidebarCollapsed ? (
+          <>
+            <div>
+              <p className="font-semibold text-slate-700 leading-tight">Videep Solar v1.0.0</p>
+              <p className="text-[9px] text-slate-400">Enterprise 2.0</p>
+            </div>
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Live
+            </span>
+          </>
+        ) : (
+          <div className="w-6 h-6 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center" title="System Online & Live">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          </div>
+        )}
+      </div>
     </aside>
   );
 };

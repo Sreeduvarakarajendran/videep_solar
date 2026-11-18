@@ -121,20 +121,20 @@ export const FollowUpActionModal: React.FC<FollowUpActionModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-950/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-3.5 bg-navy-900 border-b border-border flex items-center justify-between">
+        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            {actionType === 'COMPLETE' && <CheckCircle2 className="h-5 w-5 text-emerald-400" />}
-            {actionType === 'RESCHEDULE' && <CalendarClock className="h-5 w-5 text-purple-400" />}
-            {actionType === 'MARK_MISSED' && <AlertTriangle className="h-5 w-5 text-amber-400" />}
-            {actionType === 'ADD_REMARKS' && <MessageSquare className="h-5 w-5 text-sky-400" />}
+            {actionType === 'COMPLETE' && <CheckCircle2 className="h-5 w-5 text-emerald-600" />}
+            {actionType === 'RESCHEDULE' && <CalendarClock className="h-5 w-5 text-purple-600" />}
+            {actionType === 'MARK_MISSED' && <AlertTriangle className="h-5 w-5 text-amber-600" />}
+            {actionType === 'ADD_REMARKS' && <MessageSquare className="h-5 w-5 text-blue-600" />}
             <div>
-              <h3 className="text-sm font-bold text-foreground">{getActionTitle()}</h3>
-              <p className="text-[11px] text-muted-foreground">{followUp.leadName || 'Lead'}: {followUp.type}</p>
+              <h3 className="text-sm font-bold text-slate-900">{getActionTitle()}</h3>
+              <p className="text-[11px] text-slate-500">{followUp.leadName || 'Lead'}: {followUp.type}</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-secondary/60 transition-colors"
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -194,19 +194,19 @@ export const FollowUpActionModal: React.FC<FollowUpActionModalProps> = ({
             />
           </div>
 
-          <div className="pt-3 border-t border-border flex items-center justify-end gap-2.5">
+          <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-3.5 py-1.5 rounded-md bg-secondary text-xs font-semibold text-foreground hover:bg-secondary/80 transition-colors"
+              className="px-3.5 py-1.5 rounded-md bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-solar-500 hover:bg-solar-400 text-navy-950 font-bold text-xs shadow-md shadow-solar-500/20 transition-all disabled:opacity-50"
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition-all disabled:opacity-50 cursor-pointer"
             >
               {isSubmitting ? (
                 <>

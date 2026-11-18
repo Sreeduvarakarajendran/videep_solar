@@ -6,27 +6,35 @@ import {
   getDoc, 
   setDoc, 
   query, 
-  where, 
-  runTransaction 
+  where 
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { crmService } from './crmService';
+import { 
+  crmService, 
+  ALLOWED_SYSTEM_TYPES, 
+  normalizeSystemType, 
+  validateMandatoryLeadFields 
+} from './crmService';
 import { auditService } from './auditService';
 import { notificationService } from './notificationService';
 import { authService } from './authService';
+import { localTestStore } from './localTestStore';
 import type { 
   Lead, 
   LeadImportBatch, 
   ImportRowError, 
   SkippedDuplicateInfo, 
   UserProfile, 
-  LeadSource,
-  ActivityTimelineItem
+  LeadSource
 } from '../types';
 
 export interface ColumnMappingConfig {
   nameColumn: string;
   phoneColumn: string;
+  systemTypeColumn?: string;
+  discomColumn?: string;
+  stateColumn?: string;
+  pincodeColumn?: string;
   ebBillColumn?: string;
   emailColumn?: string;
   cityColumn?: string;
@@ -58,10 +66,14 @@ export interface ImportPreviewValidation {
     rowIndex: number;
     name: string;
     phone: string;
+    systemType: string;
+    discomName: string;
     ebBill?: string;
     email?: string;
-    city?: string;
-    address?: string;
+    city: string;
+    state: string;
+    pincode?: string;
+    address: string;
     requirement?: string;
     estimatedValue?: number;
     source?: LeadSource;
@@ -203,8 +215,28 @@ export const leadImportService = {
       /consumer.*no|bill.*no|eb.*bill/i,
     ]);
 
+    const systemTypeCol = findHeader([
+      /^(system\s*type|solar\s*system\s*type|system|product\s*type)$/i,
+      /system.*type/i,
+    ]);
+
+    const discomCol = findHeader([
+      /^(discom|discom\s*name|electricity\s*board|utility|eb\s*board)$/i,
+      /discom|utility/i,
+    ]);
+
+    const stateCol = findHeader([
+      /^(state|province|region)$/i,
+      /state/i,
+    ]);
+
+    const pincodeCol = findHeader([
+      /^(pincode|pin\s*code|zip|postal\s*code)$/i,
+      /pincode|pin/i,
+    ]);
+
     const mappedStandard = new Set(
-      [nameCol, phoneCol, ebBillCol, emailCol, cityCol, addressCol, reqCol, estValueCol, sourceCol, campaignCol].filter(Boolean)
+      [nameCol, phoneCol, systemTypeCol, discomCol, stateCol, pincodeCol, ebBillCol, emailCol, cityCol, addressCol, reqCol, estValueCol, sourceCol, campaignCol].filter(Boolean)
     );
 
     // Unrecognized columns become candidate additional fields
@@ -228,6 +260,10 @@ export const leadImportService = {
       suggestedMapping: {
         nameColumn: resolvedNameCol,
         phoneColumn: resolvedPhoneCol,
+        systemTypeColumn: systemTypeCol || undefined,
+        discomColumn: discomCol || undefined,
+        stateColumn: stateCol || undefined,
+        pincodeColumn: pincodeCol || undefined,
         ebBillColumn: resolvedEbBillCol,
         emailColumn: emailCol || undefined,
         cityColumn: cityCol || undefined,
@@ -261,6 +297,11 @@ export const leadImportService = {
     const allMappedColumns = new Set([
       mapping.nameColumn,
       mapping.phoneColumn,
+      mapping.systemTypeColumn,
+      mapping.discomColumn,
+      mapping.stateColumn,
+      mapping.pincodeColumn,
+      mapping.ebBillColumn,
       mapping.emailColumn,
       mapping.cityColumn,
       mapping.addressColumn,
@@ -306,8 +347,13 @@ export const leadImportService = {
       const rawName = String(row[mapping.nameColumn] || '').trim();
       const rawPhone = String(row[mapping.phoneColumn] || '').trim();
       const rawEmail = mapping.emailColumn ? String(row[mapping.emailColumn] || '').trim() : '';
-
       const rawEbBill = mapping.ebBillColumn ? String(row[mapping.ebBillColumn] || '').trim() : '';
+      const rawSystemType = mapping.systemTypeColumn ? String(row[mapping.systemTypeColumn] || '').trim() : '';
+      const rawDiscom = mapping.discomColumn ? String(row[mapping.discomColumn] || '').trim() : '';
+      const rawCity = mapping.cityColumn ? String(row[mapping.cityColumn] || '').trim() : '';
+      const rawAddress = mapping.addressColumn ? String(row[mapping.addressColumn] || '').trim() : '';
+      const rawState = mapping.stateColumn ? String(row[mapping.stateColumn] || '').trim() : '';
+      const rawPincode = mapping.pincodeColumn ? String(row[mapping.pincodeColumn] || '').trim() : '';
 
       // 1. Name validation (Required)
       if (!rawName) {
@@ -322,12 +368,28 @@ export const leadImportService = {
         rowErrors.push(`Phone number must contain at least 10 digits (Found: "${rawPhone}").`);
       }
 
-      // 3. EB Bill validation (Required when ebBillColumn is mapped)
-      if (mapping.ebBillColumn && !rawEbBill) {
-        rowErrors.push('EB Bill is required.');
+      // 3. System Type validation (Mandatory)
+      const normalizedSys = normalizeSystemType(rawSystemType);
+      if (!normalizedSys) {
+        rowErrors.push('System Type is mandatory and cannot be empty.');
+      } else if (!ALLOWED_SYSTEM_TYPES.some(t => t.toLowerCase() === normalizedSys.toLowerCase())) {
+        rowErrors.push(`Invalid System Type "${rawSystemType}". Allowed: ${ALLOWED_SYSTEM_TYPES.join(', ')}.`);
       }
 
-      // 4. Email validation (Optional, format check)
+      // 4. Location validation (Mandatory)
+      if (!rawAddress && !rawCity) {
+        rowErrors.push('Location (Address / City) is mandatory.');
+      }
+      if (!rawState) {
+        rowErrors.push('Location State is mandatory.');
+      }
+
+      // 5. DISCOM validation (Mandatory)
+      if (!rawDiscom) {
+        rowErrors.push('DISCOM name is mandatory.');
+      }
+
+      // 6. Email validation (Optional, format check)
       let cleanEmail: string | undefined = undefined;
       if (rawEmail) {
         if (!isValidEmail(rawEmail)) {
@@ -398,21 +460,23 @@ export const leadImportService = {
         }
       }
 
-      const city = mapping.cityColumn ? String(row[mapping.cityColumn] || '').trim() : '';
-      const address = mapping.addressColumn ? String(row[mapping.addressColumn] || '').trim() : '';
       const requirement = mapping.requirementColumn ? String(row[mapping.requirementColumn] || '').trim() : '';
       const estimatedValue = mapping.estimatedValueColumn ? (Number(row[mapping.estimatedValueColumn]) || 0) : 0;
-      const rawSource = mapping.sourceColumn ? String(row[mapping.sourceColumn] || '').trim() : 'Excel Lead Import';
+      const rawSource = mapping.sourceColumn ? String(row[mapping.sourceColumn] || '').trim() : 'Website';
       const campaignName = mapping.campaignColumn ? String(row[mapping.campaignColumn] || '').trim() : undefined;
 
       validRows.push({
         rowIndex,
         name: rawName,
         phone: normPhone,
+        systemType: normalizedSys,
+        discomName: rawDiscom,
         ebBill: rawEbBill || undefined,
         email: cleanEmail,
-        city: city || undefined,
-        address: address || undefined,
+        city: rawCity || rawAddress,
+        state: rawState,
+        pincode: rawPincode || undefined,
+        address: rawAddress || rawCity,
         requirement: requirement || undefined,
         estimatedValue: estimatedValue || 500000,
         source: (rawSource as LeadSource) || 'Website',
@@ -490,291 +554,127 @@ export const leadImportService = {
       user 
     } = params;
 
-    // Strict Authorization Check: Only Admin can execute lead imports
+    // Strict Authorization Check: Admin, Manager, or Telecalling permitted (Sales/Technical blocked)
     const userRole = user.role || (await authService.getUserProfile(user.uid))?.role;
-    if (userRole !== 'ADMIN') {
-      throw new Error('Unauthorized: Only administrators have permission to import lead files.');
+    if (userRole !== 'ADMIN' && userRole !== 'MANAGER' && userRole !== 'TELECALLING') {
+      throw new Error('Unauthorized: Only Administrators, Managers, or Telecalling users have permission to import lead files.');
     }
 
     const now = new Date().toISOString();
     const batchId = params.batchId || `batch_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const isTestMode = localTestStore.isTestModeActive();
     const batchRef = doc(db, 'leadImportBatches', batchId);
 
     // Idempotency check: Ensure batch is not re-imported twice
-    try {
-      const existingBatchSnap = await getDoc(batchRef);
-      if (existingBatchSnap.exists() && existingBatchSnap.data().status === 'COMPLETED') {
-        throw new Error(`Import batch "${batchId}" has already been processed. Duplicate import prevented.`);
-      }
-    } catch (batchErr: any) {
-      if (batchErr?.message?.includes('already been processed')) {
-        throw batchErr;
-      }
+    if (!isTestMode) {
       try {
-        const seqSnap = await getDoc(doc(db, 'documentSequences', `batch_${batchId}`));
-        if (seqSnap.exists() && seqSnap.data().status === 'COMPLETED') {
+        const existingBatchSnap = await getDoc(batchRef);
+        if (existingBatchSnap.exists() && existingBatchSnap.data().status === 'COMPLETED') {
           throw new Error(`Import batch "${batchId}" has already been processed. Duplicate import prevented.`);
         }
-      } catch (seqErr: any) {
-        if (seqErr?.message?.includes('already been processed')) {
-          throw seqErr;
+      } catch (batchErr: any) {
+        if (batchErr?.message?.includes('already been processed')) {
+          throw batchErr;
+        }
+        try {
+          const seqSnap = await getDoc(doc(db, 'documentSequences', `batch_${batchId}`));
+          if (seqSnap.exists() && seqSnap.data().status === 'COMPLETED') {
+            throw new Error(`Import batch "${batchId}" has already been processed. Duplicate import prevented.`);
+          }
+        } catch (seqErr: any) {
+          if (seqErr?.message?.includes('already been processed')) {
+            throw seqErr;
+          }
         }
       }
-    }
-
-    // Fetch eligible active sales team members
-    const eligibleSales = await this.getEligibleSalesTeam(organizationId);
-    const hasSalesTeam = eligibleSales.length > 0;
-
-    // Atomic assignment settings counter document in documentSequences to ensure concurrency safety
-    const assignmentSettingsRef = doc(db, 'documentSequences', `assign_ptr_${organizationId}`);
-    let startPointer = 0;
-
-    try {
-      startPointer = await runTransaction(db, async (txn) => {
-        const snap = await txn.get(assignmentSettingsRef);
-        let ptr = 0;
-        if (snap.exists()) {
-          ptr = snap.data().lastAssignedIndex || 0;
-        }
-        // Advance pointer by validRows count
-        const newPtr = hasSalesTeam ? (ptr + validRows.length) % eligibleSales.length : 0;
-        txn.set(assignmentSettingsRef, {
-          organizationId,
-          lastAssignedIndex: newPtr,
-          updatedAt: now,
-          updatedBy: user.uid,
-        }, { merge: true });
-        return ptr;
-      });
-    } catch {
-      startPointer = 0;
     }
 
     const createdLeads: Lead[] = [];
-    const salesAssignmentCountMap = new Map<string, number>();
 
-    // Process each valid row
+    // Process each valid row into canonical Lead model -> Telecalling Queue
     for (let i = 0; i < validRows.length; i++) {
       const rowItem = validRows[i];
-      let assignedUser: UserProfile | undefined = undefined;
 
-      if (hasSalesTeam) {
-        const assignedIdx = (startPointer + i) % eligibleSales.length;
-        assignedUser = eligibleSales[assignedIdx];
-        const prevCount = salesAssignmentCountMap.get(assignedUser.uid) || 0;
-        salesAssignmentCountMap.set(assignedUser.uid, prevCount + 1);
-      }
-
-      const leadNumber = await crmService.generateDocumentNumber(organizationId, 'LD');
-      const leadRef = doc(collection(db, 'leads'));
-      const leadId = leadRef.id;
-
-      const assignmentStatus: 'ASSIGNED' | 'UNASSIGNED' = assignedUser ? 'ASSIGNED' : 'UNASSIGNED';
-      const initialStatus = assignedUser ? 'ASSIGNED' : 'NEW';
-
-      const initialActivity: ActivityTimelineItem = {
-        id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        organizationId,
-        leadId,
-        type: 'LEAD_CREATED',
-        title: 'Lead Imported via Excel',
-        description: `Lead #${leadNumber} imported from "${fileName}" by ${user.name}`,
-        performedBy: user.uid,
-        performedByName: user.name,
-        createdAt: now,
-      };
-
-      const activities: ActivityTimelineItem[] = [initialActivity];
-      if (assignedUser) {
-        activities.unshift({
-          id: `act_${Date.now() + 1}_${Math.random().toString(36).substring(2, 7)}`,
-          organizationId,
-          leadId,
-          type: 'LEAD_ASSIGNED',
-          title: 'Auto-Assigned to Sales Representative',
-          description: `Automatically assigned to ${assignedUser.name || assignedUser.displayName} via Round-Robin distribution.`,
-          performedBy: user.uid,
-          performedByName: user.name,
-          createdAt: now,
-        });
-      }
-
-      const newLead: Lead = {
-        id: leadId,
-        organizationId,
-        leadNumber,
+      // Enforce mandatory validation before any creation (never bypass)
+      const mandatoryCheck = validateMandatoryLeadFields({
         contactPerson: rowItem.name,
-        name: rowItem.name,
         phone: rowItem.phone,
-        email: rowItem.email || '',
-        address: rowItem.address || (rowItem.city ? `Near ${rowItem.city}` : 'To be completed by Sales'),
-        city: rowItem.city || 'Surat',
-        state: 'Gujarat',
-        pincode: '395001',
+        address: rowItem.address,
+        city: rowItem.city,
+        state: rowItem.state,
+        systemType: rowItem.systemType,
+        discomDetails: { discomName: rowItem.discomName },
+      });
+      if (!mandatoryCheck.valid) {
+        throw new Error(`Row ${rowItem.rowIndex} failed mandatory field validation: ${mandatoryCheck.errors.join(' ')}`);
+      }
+
+      const created = await crmService.createLead({
+        organizationId,
+        contactPerson: rowItem.name,
+        phone: rowItem.phone,
+        email: rowItem.email || undefined,
+        address: rowItem.address,
+        city: rowItem.city,
+        state: rowItem.state,
+        pincode: rowItem.pincode || '',
         source: rowItem.source || 'Digital Ads',
         productInterest: 'Rooftop Solar PV Plant',
-        requirement: rowItem.requirement || 'Solar Inquiry from Excel Lead Import',
+        requirement: rowItem.requirement || `Solar Inquiry from Excel Import (${fileName})`,
         estimatedValue: rowItem.estimatedValue || 500000,
         temperature: 'WARM',
         priority: 'MEDIUM',
-        status: initialStatus,
-        assignedTo: assignedUser ? assignedUser.uid : null,
-        assignedToName: assignedUser ? (assignedUser.name || assignedUser.displayName) : null,
-        assignmentStatus,
-        assignmentMethod: assignedUser ? 'ROUND_ROBIN' : undefined,
-        assignedAt: assignedUser ? now : undefined,
-        importBatchId: batchId,
-        campaignName: rowItem.campaignName,
-        ebBill: rowItem.ebBill || '',
+        status: 'NEW',
+        workflowStage: 'TELECALLING',
+        systemType: mandatoryCheck.normalizedSystemType,
         discomDetails: {
+          discomName: rowItem.discomName,
           discomConsumerNumber: rowItem.ebBill || '',
           serviceConnectionNumber: rowItem.ebBill || '',
         },
-        salesOrderFormStatus: 'NOT_STARTED',
-        siteSurveyFormStatus: 'NOT_STARTED',
-        isQuotationReady: false,
-        quotationBlockReason: 'Sales Order Form (Image 1) and Site Survey Checklist (Image 2) must be completed before preparing quotation.',
-        salesOrderForm: {
-          customerName: rowItem.name,
-          customerContactNumber: rowItem.phone,
-          billingAddress: rowItem.address || (rowItem.city ? `Near ${rowItem.city}` : ''),
-          tnebConsumerName: rowItem.name,
-          tnebConsumerNumber: rowItem.ebBill || '',
-          tnebRegisteredMobileNumber: rowItem.phone,
-          ebSanctionedLoadAndPhase: '3 Phase, 5 KW',
-          tariffCode: 'LA1A/ Domestic',
-          averageUnitsPerMonth: '',
-          solarPlantCapacity: '5 kW',
-          expectedUnitsProducedPerMonth: '',
-          expectedBimonthlyBill: '',
-          panelMakeWattsAndNos: '',
-          inverterMakeAndCapacity: '',
-          structureRoofTop: '',
-          totalProjectCost: '',
-          subsidy: '',
+        technicalConfig: {
+          proposedCapacityKw: 5,
+          systemType: mandatoryCheck.normalizedSystemType,
         },
-        siteSurveyChecklist: {
-          date: now.split('T')[0],
-          location: rowItem.city || '',
-          district: rowItem.city || '',
-          latitude: '',
-          longitude: '',
-          surveyorName: '',
-          customerName: rowItem.name,
-          contactNumber: rowItem.phone,
-          address: rowItem.address || '',
-          billingAddress: rowItem.address || '',
-          mailId: rowItem.email || '',
-          consumerNo: rowItem.ebBill || '',
-          ebRegisteredMobileNo: rowItem.phone,
-          sanctionedLoad: '5 KW',
-          existingEbPhase: '3 Phase',
-          tariffCode: 'LA1A/ Domestic',
-          circle: '',
-          existingEbName: rowItem.name,
-          proposedPlantCapacity: '5 kW',
-          nameTransfer: 'No',
-          loadEnhancement: 'No',
-          htLine: 'No',
-          ebPhaseEnhancement: 'No',
-          propertyTaxRecent: 'Yes',
-          saleDeed: 'Yes',
-          voltageRN: '230 V',
-          voltageYN: '230 V',
-          voltageBN: '230 V',
-          voltageNE: '2 V',
-          solarPanelMakeWattNumbers: '',
-          inverterMakeWattNumbers: '',
-          solarInverterMountingLocation: '',
-          acdbMountingLocation: '',
-          dcdbMountingLocation: '',
-          solarMeterBoxMountingLocation: '',
-          noOfEarthPits: '3',
-          distanceArray1ToDcdb: '',
-          distanceArray2ToDcdb: '',
-          distanceArray3ToDcdb: '',
-          distanceArray4ToDcdb: '',
-          distanceDcdbToInverter: '',
-          distanceInverterToAcdb: '',
-          distanceAcdbToSolarMeter: '',
-          distanceSolarMeterToMsb: '',
-          distanceStructureToGround: '',
-          distanceLaSpikeToGround: '',
-          distanceDcSpdToGround: '',
-          distanceAcSpdToGround: '',
-          ugCableRequired: 'No',
-          wifiNetworkStrength: 'Good',
-          typeOfRoof: 'Roof top',
-          buildingHeight: 'G+1',
-          roofCondition: 'Good RCC slab',
-          shadeFreeArea: 'Yes',
-          structureMaterialType: 'HDGI 80 Micron',
-          accessToRoofTop: 'Staircase',
-          existingMaterialsOnRoof: 'None',
-          structureHeight: 'South: 6 Feet, North: 8 Feet',
-          walkWay: 'No',
-          lightingArrestorPosition: '',
-        },
+      }, user);
+
+      // Attach import metadata on the created lead without duplicating lead documents
+      await crmService.updateLead(created.id, {
+        importBatchId: batchId,
+        campaignName: rowItem.campaignName,
+        ebBill: rowItem.ebBill || '',
         additionalFields: rowItem.additionalFields,
         originalImportedData: rowItem.originalData,
-        createdDate: now,
-        createdAt: now,
-        updatedAt: now,
-        createdBy: user.uid,
-        createdByName: user.name,
-        activities,
-      };
+        assignmentStatus: 'UNASSIGNED',
+      } as any, user);
 
-      await setDoc(leadRef, sanitizeData(newLead));
-      createdLeads.push(newLead);
-
-      // Audit lead creation
-      await auditService.logAction({
-        organizationId,
-        userId: user.uid,
-        userName: user.name,
-        action: 'LEAD_CREATE',
-        module: 'CRM',
-        recordId: leadId,
-        recordNumber: leadNumber,
-        newData: { 
-          contactPerson: newLead.contactPerson, 
-          phone: newLead.phone, 
-          importBatchId: batchId,
-          assignedTo: newLead.assignedTo 
-        },
-        details: `Created lead ${leadNumber} from import batch ${batchId}`,
+      createdLeads.push({
+        ...created,
+        importBatchId: batchId,
+        campaignName: rowItem.campaignName,
+        ebBill: rowItem.ebBill || '',
+        additionalFields: rowItem.additionalFields,
+        originalImportedData: rowItem.originalData,
       });
     }
 
-    // Send notifications to assigned salespeople
-    for (const [salesUid, count] of salesAssignmentCountMap.entries()) {
-      const salesUser = eligibleSales.find(s => s.uid === salesUid);
-      if (salesUser) {
-        await notificationService.createNotification({
-          organizationId,
-          recipientUserId: salesUid,
-          type: 'LEAD_ASSIGNED',
-          title: 'New Leads Assigned',
-          message: `${count} new lead(s) have been assigned to you from import batch "${fileName}". Please complete the lead details.`,
-          link: '/crm',
-        });
-      }
-    }
+    const assignedCount = 0;
+    const unassignedCount = createdLeads.length;
 
-    const assignedCount = hasSalesTeam ? createdLeads.length : 0;
-    const unassignedCount = hasSalesTeam ? 0 : createdLeads.length;
-
-    // If no sales team was available, notify Admin
-    if (!hasSalesTeam && validRows.length > 0) {
+    // Consolidated Telecalling queue notification for imported batch
+    if (createdLeads.length > 0) {
       await notificationService.createNotification({
         organizationId,
-        recipientUserId: user.uid,
-        type: 'LEAD_ASSIGNED',
-        title: 'Unassigned Leads Alert',
-        message: `Import batch "${fileName}" created ${validRows.length} leads in UNASSIGNED status because no active sales team members were available.`,
-        link: '/crm',
+        recipientUserId: 'TELECALLING',
+        recipientRole: 'TELECALLING',
+        eventKey: `import_batch_telecalling_${batchId}`,
+        type: 'NEW_LEAD_TELECALLING',
+        priority: 'HIGH',
+        title: 'New Imported Leads in Telecalling Queue',
+        message: `${createdLeads.length} lead(s) imported from "${fileName}" entered the Telecalling queue for customer outreach.`,
+        link: '/crm/leads',
+        recordId: batchId,
+        recordNumber: batchId,
       });
     }
 
@@ -783,6 +683,9 @@ export const leadImportService = {
       Name: mapping.nameColumn,
       Phone: mapping.phoneColumn,
     };
+    if (mapping.systemTypeColumn) mappedDict['System Type'] = mapping.systemTypeColumn;
+    if (mapping.discomColumn) mappedDict['DISCOM'] = mapping.discomColumn;
+    if (mapping.stateColumn) mappedDict['State'] = mapping.stateColumn;
     if (mapping.emailColumn) mappedDict['Email'] = mapping.emailColumn;
     if (mapping.cityColumn) mappedDict['City'] = mapping.cityColumn;
     if (mapping.addressColumn) mappedDict['Address'] = mapping.addressColumn;
@@ -813,15 +716,17 @@ export const leadImportService = {
       updatedAt: now,
     };
 
-    try {
-      await setDoc(batchRef, sanitizeData(batchRecord));
-    } catch {
-      // Fallback: Store in documentSequences which is universally permitted in all Firestore rule sets
-      const fallbackBatchRef = doc(db, 'documentSequences', `batch_${batchId}`);
-      await setDoc(fallbackBatchRef, sanitizeData({
-        ...batchRecord,
-        isImportBatch: true,
-      }));
+    if (!isTestMode) {
+      try {
+        await setDoc(batchRef, sanitizeData(batchRecord));
+      } catch {
+        // Fallback: Store in documentSequences which is universally permitted in all Firestore rule sets
+        const fallbackBatchRef = doc(db, 'documentSequences', `batch_${batchId}`);
+        await setDoc(fallbackBatchRef, sanitizeData({
+          ...batchRecord,
+          isImportBatch: true,
+        }));
+      }
     }
 
     // Audit Batch Import action

@@ -10,27 +10,29 @@
  * - Safe reset and reload controls
  */
 
-import type { 
-  Lead, 
-  FollowUp, 
-  Customer, 
-  Opportunity, 
-  SalesOrderFormData, 
-  SiteSurveyChecklistData 
+import type {
+  Lead,
+  FollowUp,
+  Customer,
+  Opportunity,
+  SalesOrderFormData,
+  SiteSurveyChecklistData
 } from '../types/crm.types';
-import type { 
-  Quotation, 
-  QuotationTemplate, 
-  SalesOrder, 
-  Invoice, 
-  PaymentReceipt 
+import type {
+  Quotation,
+  QuotationTemplate,
+  SalesOrder,
+  Invoice,
+  PaymentReceipt,
+  Dispatch
 } from '../types/billing.types';
-import type { Product, StockMovement } from '../types/inventory.types';
+import type { Product, StockMovement, Location } from '../types/inventory.types';
 import type { AppNotification } from '../types/notification.types';
 import type { AuditLog } from '../types/audit.types';
+import type { UserProfile, RoleDefinition, Organization, SystemRole, PermissionKey } from '../types/auth.types';
 import type { DashboardMetrics } from './analyticsService';
 
-const LOCAL_STORAGE_KEY = 'videep_local_mock_data_v1';
+const LOCAL_STORAGE_KEY = 'videep_clean_store_v5';
 const TEST_MODE_FLAG_KEY = 'videep_local_test_mode_active';
 
 export interface LocalMockDatabase {
@@ -44,12 +46,229 @@ export interface LocalMockDatabase {
   quotationTemplates: QuotationTemplate[];
   products: Product[];
   stockMovements: StockMovement[];
+  locations: Location[];
   salesOrders: SalesOrder[];
+  dispatches: Dispatch[];
   invoices: Invoice[];
   payments: PaymentReceipt[];
   notifications: AppNotification[];
   auditLogs: AuditLog[];
+  users: UserProfile[];
+  roles: RoleDefinition[];
+  organization: Organization;
 }
+
+export const getInitialSyntheticUsers = (
+  todayStr: string = new Date().toISOString().slice(0, 10),
+  lastWeekStr: string = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10),
+  lastMonthStr: string = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
+): UserProfile[] => [
+    {
+      uid: 'lyhwgeaxHVgvYoKm0uzkCMvfLsi2',
+      id: 'lyhwgeaxHVgvYoKm0uzkCMvfLsi2',
+      organizationId: 'org_videep_solar_main',
+      name: 'Videep Super Administrator',
+      displayName: 'Videep Super Administrator',
+      email: 'admin@videepsolar.com',
+      phone: '+91 98250 12345',
+      phoneNumber: '+91 98250 12345',
+      roleId: 'role_admin',
+      role: 'ADMIN',
+      active: true,
+      status: 'ACTIVE',
+      levelName: 'Administrator Level',
+      regexRule: '/admin/',
+      isTeamMember: false,
+      createdAt: lastMonthStr,
+      updatedAt: todayStr,
+    },
+    {
+      uid: 'oI73rJuHXLTk5ykolYt0BOWaX4j1',
+      id: 'oI73rJuHXLTk5ykolYt0BOWaX4j1',
+      organizationId: 'org_videep_solar_main',
+      name: 'sreeduvarakarajendran',
+      displayName: 'sreeduvarakarajendran',
+      email: 'sreeduvarakarajendran@gmail.com',
+      phone: '+91 98250 12345',
+      phoneNumber: '+91 98250 12345',
+      roleId: 'role_admin',
+      role: 'ADMIN',
+      active: true,
+      status: 'ACTIVE',
+      levelName: 'Administrator Level',
+      regexRule: '/admin/',
+      isTeamMember: false,
+      createdAt: lastMonthStr,
+      updatedAt: todayStr,
+    },
+    {
+      uid: 'hnW1ylXHU7WX1aPtXgAg2SjWeuF3',
+      id: 'hnW1ylXHU7WX1aPtXgAg2SjWeuF3',
+      organizationId: 'org_videep_solar_main',
+      name: 'Sreedhu Varaka',
+      displayName: 'Sreedhu Varaka',
+      email: 'sreeduvaraka2003@gmail.com',
+      phone: '+91 94433 12345',
+      phoneNumber: '+91 94433 12345',
+      roleId: 'role_technical',
+      role: 'TECHNICAL',
+      active: true,
+      status: 'ACTIVE',
+      levelName: 'Technical Level',
+      regexRule: '/technical/',
+      isTeamMember: true,
+      createdAt: lastWeekStr,
+      updatedAt: todayStr,
+    },
+    {
+      uid: 'jbbRkTMxIpWjcXTNd229sQebNFo2',
+      id: 'jbbRkTMxIpWjcXTNd229sQebNFo2',
+      organizationId: 'org_videep_solar_main',
+      name: 'Vinoth Kumar Thangavel',
+      displayName: 'Vinoth Kumar Thangavel',
+      email: 'vinothkumarthangavel05@gmail.com',
+      phone: '+91 98422 00005',
+      phoneNumber: '+91 98422 00005',
+      roleId: 'role_sales',
+      role: 'SALES',
+      active: true,
+      status: 'ACTIVE',
+      levelName: 'Sales Level (SO)',
+      regexRule: '/sales/',
+      isTeamMember: true,
+      createdAt: lastWeekStr,
+      updatedAt: todayStr,
+    },
+  ];
+
+const DEFAULT_SYSTEM_ROLE_PERMISSIONS: Record<SystemRole, PermissionKey[]> = {
+  ADMIN: [
+    'CRM_VIEW', 'CRM_CREATE', 'CRM_EDIT', 'CRM_DELETE',
+    'TELECALLING_VIEW', 'TELECALLING_EDIT', 'LEAD_ASSIGN_SALES',
+    'CUSTOMER_VIEW', 'CUSTOMER_CREATE', 'CUSTOMER_EDIT',
+    'QUOTATION_VIEW', 'QUOTATION_CREATE', 'QUOTATION_EDIT', 'QUOTATION_APPROVE', 'CUSTOMER_ACCEPTANCE_RECORD',
+    'SALES_ORDER_VIEW', 'SALES_ORDER_CREATE', 'FINAL_SALES_ORDER_CREATE',
+    'INVENTORY_VIEW', 'INVENTORY_CREATE', 'INVENTORY_ADJUST', 'INVENTORY_TRANSFER',
+    'BILLING_VIEW', 'BILLING_CREATE', 'BILLING_CANCEL',
+    'PAYMENT_VIEW', 'PAYMENT_CREATE',
+    'REPORT_VIEW',
+    'USER_MANAGE',
+    'SETTINGS_MANAGE',
+    'AUDIT_LOG_VIEW',
+  ],
+  MANAGER: [
+    'CRM_VIEW', 'CRM_CREATE', 'CRM_EDIT',
+    'TELECALLING_VIEW', 'TELECALLING_EDIT', 'LEAD_ASSIGN_SALES',
+    'CUSTOMER_VIEW', 'CUSTOMER_CREATE', 'CUSTOMER_EDIT',
+    'QUOTATION_VIEW', 'QUOTATION_CREATE', 'QUOTATION_EDIT', 'QUOTATION_APPROVE', 'CUSTOMER_ACCEPTANCE_RECORD',
+    'SALES_ORDER_VIEW', 'SALES_ORDER_CREATE',
+    'INVENTORY_VIEW',
+    'BILLING_VIEW',
+    'PAYMENT_VIEW',
+    'REPORT_VIEW',
+    'USER_MANAGE',
+    'AUDIT_LOG_VIEW',
+  ],
+  SALES: [
+    'CRM_VIEW', 'CRM_CREATE', 'CRM_EDIT',
+    'CUSTOMER_VIEW', 'CUSTOMER_CREATE', 'CUSTOMER_EDIT',
+    'QUOTATION_VIEW', 'QUOTATION_CREATE', 'CUSTOMER_ACCEPTANCE_RECORD',
+    'SALES_ORDER_VIEW', 'SALES_ORDER_CREATE',
+    'INVENTORY_VIEW',
+  ],
+  ACCOUNTS: [
+    'CUSTOMER_VIEW',
+    'QUOTATION_VIEW',
+    'SALES_ORDER_VIEW',
+    'BILLING_VIEW', 'BILLING_CREATE', 'BILLING_CANCEL',
+    'PAYMENT_VIEW', 'PAYMENT_CREATE',
+    'REPORT_VIEW',
+  ],
+  INVENTORY: [
+    'INVENTORY_VIEW', 'INVENTORY_CREATE', 'INVENTORY_ADJUST', 'INVENTORY_TRANSFER',
+    'SALES_ORDER_VIEW',
+  ],
+  TECHNICAL: [
+    'CRM_VIEW',
+    'CRM_EDIT',
+    'CUSTOMER_VIEW',
+    'QUOTATION_VIEW',
+    'SALES_ORDER_VIEW',
+    'INVENTORY_VIEW',
+  ],
+  TELECALLING: [
+    'CRM_VIEW',
+    'CRM_CREATE',
+    'CRM_EDIT',
+    'TELECALLING_VIEW',
+    'TELECALLING_EDIT',
+    'LEAD_ASSIGN_SALES',
+    'CUSTOMER_VIEW',
+    'CUSTOMER_CREATE',
+    'CUSTOMER_EDIT',
+    'QUOTATION_VIEW',
+    'CUSTOMER_ACCEPTANCE_RECORD',
+    'SALES_ORDER_VIEW',
+    'SALES_ORDER_CREATE',
+    'FINAL_SALES_ORDER_CREATE',
+  ],
+};
+
+export const getInitialSyntheticRoles = (orgId: string = 'org_videep_local_test'): RoleDefinition[] => {
+  const now = new Date().toISOString();
+  return (Object.keys(DEFAULT_SYSTEM_ROLE_PERMISSIONS) as SystemRole[]).map((role) => ({
+    id: `role_${role.toLowerCase()}`,
+    organizationId: orgId,
+    name: role,
+    description: `${role} Role for Videep Solar Systems`,
+    isSystemRole: true,
+    permissions: [...DEFAULT_SYSTEM_ROLE_PERMISSIONS[role]],
+    createdAt: now,
+    updatedAt: now,
+  }));
+};
+
+export const getInitialSyntheticOrganization = (): Organization => ({
+  id: 'org_videep_local_test',
+  name: 'Videep Solar Systems Private Limited',
+  legalName: 'Videep Solar Systems Pvt Ltd',
+  gstin: '24AAACV1234F1Z8',
+  pan: 'AAACV1234F',
+  email: 'admin@videepsolar.com',
+  phone: '+91 98250 12345',
+  address: {
+    street: 'Videep Solar House, Ring Road',
+    city: 'Surat',
+    state: 'Gujarat',
+    pincode: '395002',
+    country: 'India',
+  },
+  bankAccounts: [
+    {
+      id: 'bank_01',
+      bankName: 'HDFC Bank',
+      accountNumber: '50200012345678',
+      ifscCode: 'HDFC0001234',
+      branch: 'Ring Road, Surat',
+      isPrimary: true,
+    },
+  ],
+  subscription: {
+    plan: 'ENTERPRISE',
+    status: 'ACTIVE',
+    maxUsers: 50,
+    validUntil: '2028-12-31',
+  },
+  settings: {
+    currency: 'INR',
+    fiscalYearStartMonth: 4,
+    solarSplitTaxEnabled: true,
+    defaultStateCode: '24',
+  },
+  createdAt: '2024-04-01T00:00:00.000Z',
+  updatedAt: new Date().toISOString(),
+  createdBy: 'user_admin',
+});
 
 // -----------------------------------------------------------------------------
 // INITIAL SYNTHETIC SOLAR DATASET DEFINITIONS
@@ -57,686 +276,8 @@ export interface LocalMockDatabase {
 const getInitialSyntheticData = (): LocalMockDatabase => {
   const now = new Date();
   const todayStr = now.toISOString().slice(0, 10);
-  const yesterdayStr = new Date(now.getTime() - 86400000).toISOString().slice(0, 10);
-  const tomorrowStr = new Date(now.getTime() + 86400000).toISOString().slice(0, 10);
   const lastWeekStr = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10);
-
-  // 12 Synthetic Leads
-  const leads: Lead[] = [
-    {
-      id: 'test_lead_001',
-      leadNumber: 'TEST-LEAD-001',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'K. Murugan (Factory Manager)',
-      companyName: '[TEST] Sundaram Textiles Ltd',
-      phone: '+91 99999 00001',
-      email: 'lead1_sundaram@example.com',
-      address: '42, Weavers Colony, Industrial Area',
-      city: 'Ahmedabad',
-      state: 'Gujarat',
-      pincode: '380001',
-      source: 'Cold Call',
-      productInterest: 'Commercial Solar PV',
-      status: 'OPPORTUNITY',
-      temperature: 'HOT',
-      priority: 'HIGH',
-      estimatedValue: 1250000,
-      assignedTo: 'user_sales_01',
-      assignedToName: 'Rajesh Kumar (Sales)',
-      technicalEngineerId: 'user_tech_01',
-      technicalEngineerName: 'Prem Technical Engineer',
-      ebBill: '₹45,000/mo',
-      requirement: '25 kWp On-Grid Solar Rooftop for weaving mill',
-      remarks: '[TEST RECORD] Client interested in commercial PV investment with accelerated depreciation.',
-      createdDate: lastWeekStr,
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_002',
-      leadNumber: 'TEST-LEAD-002',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'S. Ramanathan (Owner)',
-      companyName: '[TEST] Sri Murugan Rice Mill',
-      phone: '+91 99999 00002',
-      email: 'lead2_murugan@example.com',
-      address: '15, Rice Mill Complex, GIDC',
-      city: 'Surat',
-      state: 'Gujarat',
-      pincode: '395001',
-      source: 'Referral',
-      productInterest: 'Industrial Solar Plant',
-      status: 'QUALIFIED',
-      temperature: 'WARM',
-      priority: 'MEDIUM',
-      estimatedValue: 750000,
-      assignedTo: 'user_sales_02',
-      assignedToName: 'Pooja Patel (Sales)',
-      technicalEngineerId: 'user_tech_01',
-      technicalEngineerName: 'Prem Technical Engineer',
-      ebBill: '₹28,000/mo',
-      requirement: '15 kWp On-Grid solar plant for hulling machinery',
-      remarks: '[TEST RECORD] Site survey scheduled for tomorrow morning.',
-      createdDate: lastWeekStr,
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_003',
-      leadNumber: 'TEST-LEAD-003',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'Dr. Anandhi Raj (Homeowner)',
-      companyName: '[TEST] Anbu Illam Residential',
-      phone: '+91 99999 00003',
-      email: 'lead3_anandhi@example.com',
-      address: '44, Gandhi Road',
-      city: 'Rajkot',
-      state: 'Gujarat',
-      pincode: '360001',
-      source: 'Website',
-      productInterest: 'Residential Rooftop',
-      status: 'NEW',
-      temperature: 'HOT',
-      priority: 'HIGH',
-      estimatedValue: 185000,
-      assignedTo: 'user_sales_03',
-      assignedToName: 'Amit Sharma (Sales)',
-      ebBill: '₹4,200/mo',
-      requirement: '3 kWp Residential Rooftop with PM Surya Ghar Subsidy',
-      remarks: '[TEST RECORD] Wants information on central and state rooftop subsidies.',
-      createdDate: todayStr,
-      createdAt: todayStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_004',
-      leadNumber: 'TEST-LEAD-004',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'V. Sundaresan (Managing Director)',
-      companyName: '[TEST] Kovai Cold Storage Logistics',
-      phone: '+91 99999 00004',
-      email: 'lead4_kovai@example.com',
-      address: 'NH-48 Logistics Hub, Industrial Corridor',
-      city: 'Vadodara',
-      state: 'Gujarat',
-      pincode: '390001',
-      source: 'Govt Subsidy Portal',
-      status: 'OPPORTUNITY',
-      temperature: 'HOT',
-      priority: 'HIGH',
-      estimatedValue: 1980000,
-      assignedTo: 'user_sales_01',
-      assignedToName: 'Rajesh Kumar (Sales)',
-      technicalEngineerId: 'user_tech_02',
-      technicalEngineerName: 'Karan Joshi (Tech)',
-      ebBill: '₹65,000/mo',
-      requirement: '40 kWp Commercial Solar System with battery backup',
-      remarks: '[TEST RECORD] Price negotiation in progress. Requested 5% volume concession.',
-      createdDate: lastWeekStr,
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_005',
-      leadNumber: 'TEST-LEAD-005',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'P. Natarajan (Society President)',
-      companyName: '[TEST] Green Valley Apartments',
-      phone: '+91 99999 00005',
-      email: 'lead5_greenvalley@example.com',
-      address: 'Green Valley Society, Ring Road',
-      city: 'Bhavnagar',
-      state: 'Gujarat',
-      pincode: '364001',
-      source: 'Walk-in',
-      productInterest: 'Commercial Common Lighting',
-      status: 'WON',
-      temperature: 'COLD',
-      priority: 'HIGH',
-      estimatedValue: 540000,
-      assignedTo: 'user_sales_02',
-      assignedToName: 'Pooja Patel (Sales)',
-      technicalEngineerId: 'user_tech_01',
-      technicalEngineerName: 'Prem Technical Engineer',
-      ebBill: '₹18,500/mo',
-      requirement: '10 kWp Rooftop system for common area lighting and pumps',
-      remarks: '[TEST RECORD] Sales order signed and quotation accepted.',
-      createdDate: lastWeekStr,
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_006',
-      leadNumber: 'TEST-LEAD-006',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'C. Mahesh (Director)',
-      companyName: '[TEST] Shree Ganesh Spinning Mill',
-      phone: '+91 99999 00006',
-      email: 'lead6_ganesh@example.com',
-      address: 'Plot 88, Sector 25',
-      city: 'Gandhinagar',
-      state: 'Gujarat',
-      pincode: '382025',
-      source: 'Exhibition',
-      productInterest: 'Industrial Mega Solar',
-      status: 'LOST',
-      temperature: 'COLD',
-      priority: 'LOW',
-      estimatedValue: 2400000,
-      assignedTo: 'user_sales_03',
-      assignedToName: 'Amit Sharma (Sales)',
-      ebBill: '₹85,000/mo',
-      requirement: '50 kWp Industrial Rooftop Solar',
-      remarks: '[TEST RECORD] Client postponed capital expenditures until next fiscal year.',
-      createdDate: lastWeekStr,
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_007',
-      leadNumber: 'TEST-LEAD-007',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'R. Velumani (Partner)',
-      companyName: '[TEST] Tirupur Garments Unit 2',
-      phone: '+91 99999 00007',
-      email: 'lead7_tirupur@example.com',
-      address: '22, Textile Park, Narol',
-      city: 'Ahmedabad',
-      state: 'Gujarat',
-      pincode: '382405',
-      source: 'Cold Call',
-      productInterest: 'Tin Shed Solar',
-      status: 'CONTACTED',
-      temperature: 'WARM',
-      priority: 'MEDIUM',
-      estimatedValue: 980000,
-      assignedTo: 'user_sales_01',
-      assignedToName: 'Rajesh Kumar (Sales)',
-      ebBill: '₹32,000/mo',
-      requirement: '20 kWp Tin Shed Solar Rooftop Installation',
-      remarks: '[TEST RECORD] Sent company profile and technical brochures via email.',
-      createdDate: yesterdayStr,
-      createdAt: yesterdayStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_008',
-      leadNumber: 'TEST-LEAD-008',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'G. Krishnan (Proprietor)',
-      companyName: '[TEST] Radha Krishna Dairy Farm',
-      phone: '+91 99999 00008',
-      email: 'lead8_radha@example.com',
-      address: 'Dairy Farm Road, Olpad',
-      city: 'Surat',
-      state: 'Gujarat',
-      pincode: '394540',
-      source: 'Referral',
-      productInterest: 'Agricultural Solar Pump',
-      status: 'QUALIFIED',
-      temperature: 'HOT',
-      priority: 'MEDIUM',
-      estimatedValue: 420000,
-      assignedTo: 'user_sales_02',
-      assignedToName: 'Pooja Patel (Sales)',
-      technicalEngineerId: 'user_tech_02',
-      technicalEngineerName: 'Karan Joshi (Tech)',
-      ebBill: '₹14,000/mo',
-      requirement: '8 kWp Solar with net metering for chilling equipment',
-      remarks: '[TEST RECORD] Requested preliminary feasibility assessment.',
-      createdDate: yesterdayStr,
-      createdAt: yesterdayStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_009',
-      leadNumber: 'TEST-LEAD-009',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'Dr. S. Preethi (Dentist)',
-      companyName: '[TEST] Modern Dental Clinic',
-      phone: '+91 99999 00009',
-      email: 'lead9_preethi@example.com',
-      address: '102, Royal Plaza, Kalawad Road',
-      city: 'Rajkot',
-      state: 'Gujarat',
-      pincode: '360005',
-      source: 'Digital Ads',
-      productInterest: 'Commercial Rooftop',
-      status: 'NEW',
-      temperature: 'WARM',
-      priority: 'MEDIUM',
-      estimatedValue: 290000,
-      assignedTo: 'user_sales_03',
-      assignedToName: 'Amit Sharma (Sales)',
-      ebBill: '₹6,800/mo',
-      requirement: '5 kWp Rooftop Solar for commercial clinic premises',
-      remarks: '[TEST RECORD] Inquired via website contact form.',
-      createdDate: todayStr,
-      createdAt: todayStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_010',
-      leadNumber: 'TEST-LEAD-010',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'K. Balaji (Works Manager)',
-      companyName: '[TEST] Royal Engineering Works',
-      phone: '+91 99999 00010',
-      email: 'lead10_royal@example.com',
-      address: 'Plot 14, Makarpura GIDC',
-      city: 'Vadodara',
-      state: 'Gujarat',
-      pincode: '390010',
-      source: 'Partner',
-      productInterest: 'Industrial Solar PV',
-      status: 'FOLLOW_UP',
-      temperature: 'HOT',
-      priority: 'HIGH',
-      estimatedValue: 1520000,
-      assignedTo: 'user_sales_01',
-      assignedToName: 'Rajesh Kumar (Sales)',
-      technicalEngineerId: 'user_tech_01',
-      technicalEngineerName: 'Prem Technical Engineer',
-      ebBill: '₹52,000/mo',
-      requirement: '30 kWp Rooftop PV system for machine shop',
-      remarks: '[TEST RECORD] Quotation presented in person; awaiting board approval.',
-      createdDate: lastWeekStr,
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_011',
-      leadNumber: 'TEST-LEAD-011',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'M. Senthil (Owner)',
-      companyName: '[TEST] Sunshine Farmhouse',
-      phone: '+91 99999 00011',
-      email: 'lead11_senthil@example.com',
-      address: 'Survey No 45, Sihor Road',
-      city: 'Bhavnagar',
-      state: 'Gujarat',
-      pincode: '364240',
-      source: 'Referral',
-      productInterest: 'Residential Rooftop',
-      status: 'CONTACTED',
-      temperature: 'WARM',
-      priority: 'LOW',
-      estimatedValue: 195000,
-      assignedTo: 'user_sales_02',
-      assignedToName: 'Pooja Patel (Sales)',
-      ebBill: '₹3,500/mo',
-      requirement: '3 kWp Residential Solar Rooftop',
-      remarks: '[TEST RECORD] Initial follow-up done; requested subsidy details.',
-      createdDate: yesterdayStr,
-      createdAt: yesterdayStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_lead_012',
-      leadNumber: 'TEST-LEAD-012',
-      organizationId: 'org_videep_local_test',
-      contactPerson: 'Dr. K. Jayaraman (Medical Director)',
-      companyName: '[TEST] Kaveri Hospital Rooftop',
-      phone: '+91 99999 00012',
-      email: 'lead12_kaveri@example.com',
-      address: 'Sector 12 Hospital Complex',
-      city: 'Gandhinagar',
-      state: 'Gujarat',
-      pincode: '382012',
-      source: 'Walk-in',
-      productInterest: 'Hospital Solar Power Plant',
-      status: 'WON',
-      temperature: 'HOT',
-      priority: 'HIGH',
-      estimatedValue: 3850000,
-      assignedTo: 'user_sales_01',
-      assignedToName: 'Rajesh Kumar (Sales)',
-      technicalEngineerId: 'user_tech_01',
-      technicalEngineerName: 'Prem Technical Engineer',
-      ebBill: '₹1,20,000/mo',
-      requirement: '75 kWp Solar Rooftop EPC with Net Metering',
-      remarks: '[TEST RECORD] Contract finalized; advance payment of ₹10 Lakhs received.',
-      createdDate: lastWeekStr,
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-  ];
-
-  // Sales Order Form Data (Image 1 fields)
-  const salesOrderForms: Record<string, SalesOrderFormData> = {
-    // 1. Complete Details & Submitted (Lead 1)
-    test_lead_001: {
-      customerName: 'K. Murugan',
-      customerContactNumber: '+91 99999 00001',
-      billingAddress: '42, Weavers Colony, Industrial Area, Ahmedabad, Gujarat - 380022',
-      tnebConsumerName: 'Sundaram Textiles Limited',
-      tnebConsumerNumber: '03-124-009-842',
-      tnebRegisteredMobileNumber: '+91 99999 00001',
-      ebSanctionedLoadAndPhase: '35 kW / 3 Phase',
-      tariffCode: 'HT-1A Commercial',
-      averageUnitsPerMonth: '3,800 kWh',
-      solarPlantCapacity: '25 kWp',
-      expectedUnitsProducedPerMonth: '3,250 kWh',
-      expectedBimonthlyBill: '₹90,000',
-      panelMakeWattsAndNos: 'Waaree 550W Mono PERC - 46 Nos',
-      inverterMakeAndCapacity: 'Growatt 25kW 3-Phase On-Grid Inverter - 1 No',
-      structureRoofTop: 'Galvanized HDGI Elevated Structure (80 Micron)',
-      totalProjectCost: '₹12,50,000',
-      subsidy: '₹0 (Commercial - 40% Accelerated Depreciation)',
-      notes: '[TEST RECORD] Complete order form with confirmed TNEB consumer verification.',
-      savedAt: lastWeekStr,
-      submittedAt: lastWeekStr,
-      submittedBy: 'user_sales_01',
-      submittedByName: 'Rajesh Kumar (Sales)',
-    },
-    // 2. Partially Completed (Lead 2)
-    test_lead_002: {
-      customerName: 'S. Ramanathan',
-      customerContactNumber: '+91 99999 00002',
-      billingAddress: 'Mill Road, Surat, Gujarat - 395003',
-      tnebConsumerName: 'Sri Murugan Rice Mill',
-      tnebConsumerNumber: '04-098-112-301',
-      tnebRegisteredMobileNumber: '+91 99999 00002',
-      ebSanctionedLoadAndPhase: '20 kW / 3 Phase',
-      tariffCode: 'LT-3B Industrial',
-      averageUnitsPerMonth: '2,400 kWh',
-      solarPlantCapacity: '15 kWp',
-      expectedUnitsProducedPerMonth: '1,950 kWh',
-      expectedBimonthlyBill: '₹56,000',
-      panelMakeWattsAndNos: 'Adani 540W Mono PERC - 28 Nos',
-      inverterMakeAndCapacity: 'Solis 15kW 3-Phase - 1 No',
-      structureRoofTop: '',
-      totalProjectCost: '₹7,50,000',
-      subsidy: '₹0',
-      notes: '[TEST RECORD] Structure selection pending technical roof survey.',
-      savedAt: yesterdayStr,
-    },
-    // 3. Missing Required Fields (Lead 3)
-    test_lead_003: {
-      customerName: 'Dr. Anandhi Raj',
-      customerContactNumber: '+91 99999 00003',
-      billingAddress: '',
-      tnebConsumerName: '',
-      tnebConsumerNumber: '',
-      tnebRegisteredMobileNumber: '',
-      ebSanctionedLoadAndPhase: '5 kW / 1 Phase',
-      tariffCode: 'LT-1A Domestic',
-      averageUnitsPerMonth: '450 kWh',
-      solarPlantCapacity: '3 kWp',
-      expectedUnitsProducedPerMonth: '390 kWh',
-      expectedBimonthlyBill: '₹8,400',
-      panelMakeWattsAndNos: 'Mono PERC 550W - 6 Nos',
-      inverterMakeAndCapacity: '3.3kW Single Phase - 1 No',
-      structureRoofTop: 'Flat Roof Ballast',
-      totalProjectCost: '₹1,85,000',
-      subsidy: '₹78,000 (PM Surya Ghar Scheme)',
-      notes: '[TEST RECORD] Consumer bill copy awaited from customer.',
-      savedAt: todayStr,
-    },
-    // 4. Complete & Won (Lead 5)
-    test_lead_005: {
-      customerName: 'P. Natarajan',
-      customerContactNumber: '+91 99999 00005',
-      billingAddress: 'Green Valley Society, Ring Road, Bhavnagar - 364001',
-      tnebConsumerName: 'Green Valley Residents Association',
-      tnebConsumerNumber: '08-441-209-771',
-      tnebRegisteredMobileNumber: '+91 99999 00005',
-      ebSanctionedLoadAndPhase: '15 kW / 3 Phase',
-      tariffCode: 'LT-1A Common',
-      averageUnitsPerMonth: '1,500 kWh',
-      solarPlantCapacity: '10 kWp',
-      expectedUnitsProducedPerMonth: '1,300 kWh',
-      expectedBimonthlyBill: '₹37,000',
-      panelMakeWattsAndNos: 'Tata Power 545W - 18 Nos',
-      inverterMakeAndCapacity: 'Growatt 10kW 3-Phase - 1 No',
-      structureRoofTop: 'Elevated HDGI Structure (2 Meter clearance)',
-      totalProjectCost: '₹5,40,000',
-      subsidy: '₹78,000',
-      notes: '[TEST RECORD] Society resolution passed and advance cleared.',
-      savedAt: lastWeekStr,
-      submittedAt: lastWeekStr,
-      submittedBy: 'user_sales_02',
-      submittedByName: 'Pooja Patel (Sales)',
-    },
-  };
-
-  // Technical Site Survey Checklists (Image 2 fields)
-  const siteSurveyChecklists: Record<string, SiteSurveyChecklistData> = {
-    // 1. Completed Survey (Lead 1)
-    test_lead_001: {
-      date: lastWeekStr,
-      location: 'Ahmedabad Industrial Zone',
-      district: 'Ahmedabad',
-      latitude: '23.0225',
-      longitude: '72.5714',
-      surveyorName: 'Prem Technical Engineer',
-      customerName: 'K. Murugan',
-      contactNumber: '+91 99999 00001',
-      address: '42, Weavers Colony, Industrial Area, Ahmedabad',
-      billingAddress: '42, Weavers Colony, Industrial Area, Ahmedabad',
-      mailId: 'lead1_sundaram@example.com',
-      consumerNo: '03-124-009-842',
-      ebRegisteredMobileNo: '+91 99999 00001',
-      sanctionedLoad: '35 kW',
-      existingEbPhase: '3 Phase',
-      tariffCode: 'HT-1A',
-      circle: 'Ahmedabad City South',
-      existingEbName: 'Sundaram Textiles Limited',
-      proposedPlantCapacity: '25 kWp',
-      nameTransfer: 'No',
-      loadEnhancement: 'No',
-      htLine: 'No',
-      ebPhaseEnhancement: 'No',
-      propertyTaxRecent: 'Yes',
-      saleDeed: 'Yes',
-      voltageRN: '235 V',
-      voltageYN: '236 V',
-      voltageBN: '234 V',
-      voltageNE: '1.8 V',
-      solarPanelMakeWattNumbers: 'Waaree 550W Mono PERC - 46 Nos',
-      inverterMakeWattNumbers: 'Growatt 25kW 3-Phase - 1 No',
-      solarInverterMountingLocation: 'Ground Floor Electrical Control Room',
-      acdbMountingLocation: 'Near Main Distribution Panel',
-      dcdbMountingLocation: 'Rooftop Inverter Bay',
-      solarMeterBoxMountingLocation: 'Main Ingress EB Meter Bay',
-      noOfEarthPits: '3 (Inverter, DC SPD, Lightning Arrestor)',
-      distanceArray1ToDcdb: '12 M',
-      distanceArray2ToDcdb: '15 M',
-      distanceArray3ToDcdb: '18 M',
-      distanceArray4ToDcdb: '20 M',
-      distanceDcdbToInverter: '25 M',
-      distanceInverterToAcdb: '2 M',
-      distanceAcdbToSolarMeter: '8 M',
-      distanceSolarMeterToMsb: '4 M',
-      distanceStructureToGround: '14 M',
-      distanceLaSpikeToGround: '16 M',
-      distanceDcSpdToGround: '14 M',
-      distanceAcSpdToGround: '2 M',
-      ugCableRequired: 'No',
-      wifiNetworkStrength: 'Excellent (-58 dBm at Inverter Bay)',
-      typeOfRoof: 'RCC Flat Roof',
-      buildingHeight: '12 Meters (G+2)',
-      roofCondition: 'Good, Waterproofed, Concrete Slab',
-      shadeFreeArea: 'Yes',
-      structureMaterialType: 'HDGI 80-Micron Pre-fabricated',
-      accessToRoofTop: 'Internal Concrete Staircase with Security Door',
-      existingMaterialsOnRoof: 'None (Clean Roof)',
-      structureHeight: '2.5 Meters Elevated',
-      walkWay: 'Yes',
-      lightingArrestorPosition: 'Northeast Corner Mast',
-      notes: '[TEST RECORD] Technical survey completed with zero shadow obstruction from 9 AM to 5 PM.',
-      savedAt: lastWeekStr,
-      submittedAt: lastWeekStr,
-      submittedBy: 'user_tech_01',
-      submittedByName: 'Prem Technical Engineer',
-    },
-    // 2. Draft Survey (Lead 2)
-    test_lead_002: {
-      date: yesterdayStr,
-      location: 'Surat Industrial Belt',
-      district: 'Surat',
-      latitude: '21.1702',
-      longitude: '72.8311',
-      surveyorName: 'Prem Technical Engineer',
-      customerName: 'S. Ramanathan',
-      contactNumber: '+91 99999 00002',
-      address: 'Mill Road, Surat',
-      billingAddress: 'Mill Road, Surat',
-      mailId: 'lead2_murugan@example.com',
-      consumerNo: '04-098-112-301',
-      ebRegisteredMobileNo: '+91 99999 00002',
-      sanctionedLoad: '20 kW',
-      existingEbPhase: '3 Phase',
-      tariffCode: 'LT-3B',
-      circle: 'Surat Central',
-      existingEbName: 'Sri Murugan Rice Mill',
-      proposedPlantCapacity: '15 kWp',
-      nameTransfer: 'No',
-      loadEnhancement: 'No',
-      htLine: 'No',
-      ebPhaseEnhancement: 'No',
-      propertyTaxRecent: 'Yes',
-      saleDeed: 'Yes',
-      voltageRN: '232 V',
-      voltageYN: '233 V',
-      voltageBN: '230 V',
-      voltageNE: '2.4 V',
-      solarPanelMakeWattNumbers: 'Adani 540W - 28 Nos',
-      inverterMakeWattNumbers: 'Solis 15kW 3-Phase - 1 No',
-      solarInverterMountingLocation: 'Office Verandah Wall',
-      acdbMountingLocation: 'Inside Main Panel Room',
-      dcdbMountingLocation: 'Under Rooftop Canopy',
-      solarMeterBoxMountingLocation: 'Existing EB Post',
-      noOfEarthPits: '3',
-      distanceArray1ToDcdb: '10 M',
-      distanceArray2ToDcdb: '12 M',
-      distanceArray3ToDcdb: '',
-      distanceArray4ToDcdb: '',
-      distanceDcdbToInverter: '18 M',
-      distanceInverterToAcdb: '3 M',
-      distanceAcdbToSolarMeter: '12 M',
-      distanceSolarMeterToMsb: '5 M',
-      distanceStructureToGround: '8 M',
-      distanceLaSpikeToGround: '10 M',
-      distanceDcSpdToGround: '8 M',
-      distanceAcSpdToGround: '3 M',
-      ugCableRequired: 'No',
-      wifiNetworkStrength: 'Moderate (-72 dBm)',
-      typeOfRoof: 'Tin Shed Roof (Trapezoidal)',
-      buildingHeight: '8 Meters',
-      roofCondition: 'Sound Purlins, Rust Free',
-      shadeFreeArea: 'Yes',
-      structureMaterialType: 'Aluminum Mini Rails with EPDM Gaskets',
-      accessToRoofTop: 'Fixed External Cat Ladder',
-      existingMaterialsOnRoof: 'Ventilators',
-      structureHeight: 'Flush Mounted (0.15 M)',
-      walkWay: 'Yes',
-      lightingArrestorPosition: 'Apex Ridge Spike',
-      notes: '[TEST RECORD] Draft measurements recorded. Awaiting final clamp torque specs.',
-      savedAt: yesterdayStr,
-    },
-  };
-
-  // 5 Follow-ups (overdue, today, upcoming)
-  const followUps: FollowUp[] = [
-    {
-      id: 'test_fu_001',
-      organizationId: 'org_videep_local_test',
-      leadId: 'test_lead_004',
-      leadName: 'V. Sundaresan (Kovai Cold Storage)',
-      leadPhone: '+91 99999 00004',
-      leadCompany: '[TEST] Kovai Cold Storage Logistics',
-      type: 'Call',
-      scheduledAt: `${todayStr}T10:30:00Z`,
-      remarks: '[TEST RECORD] Discuss 5% commercial concession with MD.',
-      assignedTo: 'user_sales_01',
-      assignedToName: 'Rajesh Kumar (Sales)',
-      status: 'SCHEDULED',
-      createdAt: yesterdayStr,
-      updatedAt: yesterdayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_fu_002',
-      organizationId: 'org_videep_local_test',
-      leadId: 'test_lead_003',
-      leadName: 'Dr. Anandhi Raj',
-      leadPhone: '+91 99999 00003',
-      leadCompany: '[TEST] Anbu Illam Residential',
-      type: 'Call',
-      scheduledAt: `${todayStr}T14:00:00Z`,
-      remarks: '[TEST RECORD] Explain PM Surya Ghar National Portal registration process.',
-      assignedTo: 'user_sales_03',
-      assignedToName: 'Amit Sharma (Sales)',
-      status: 'SCHEDULED',
-      createdAt: todayStr,
-      updatedAt: todayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_fu_003',
-      organizationId: 'org_videep_local_test',
-      leadId: 'test_lead_007',
-      leadName: 'R. Velumani',
-      leadPhone: '+91 99999 00007',
-      leadCompany: '[TEST] Tirupur Garments Unit 2',
-      type: 'Meeting',
-      scheduledAt: `${yesterdayStr}T11:00:00Z`, // Overdue/Missed!
-      remarks: '[TEST RECORD] Callback regarding tin shed structure warranty.',
-      assignedTo: 'user_sales_01',
-      assignedToName: 'Rajesh Kumar (Sales)',
-      status: 'MISSED',
-      createdAt: lastWeekStr,
-      updatedAt: yesterdayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_fu_004',
-      organizationId: 'org_videep_local_test',
-      leadId: 'test_lead_008',
-      leadName: 'G. Krishnan',
-      leadPhone: '+91 99999 00008',
-      leadCompany: '[TEST] Radha Krishna Dairy Farm',
-      type: 'Site Visit',
-      scheduledAt: `${tomorrowStr}T09:30:00Z`,
-      remarks: '[TEST RECORD] Technical site survey for net meter feasibility.',
-      assignedTo: 'user_sales_02',
-      assignedToName: 'Pooja Patel (Sales)',
-      status: 'SCHEDULED',
-      createdAt: yesterdayStr,
-      updatedAt: yesterdayStr,
-      createdBy: 'user_admin',
-    },
-    {
-      id: 'test_fu_005',
-      organizationId: 'org_videep_local_test',
-      leadId: 'test_lead_010',
-      leadName: 'K. Balaji',
-      leadPhone: '+91 99999 00010',
-      leadCompany: '[TEST] Royal Engineering Works',
-      type: 'Call',
-      scheduledAt: `${todayStr}T16:00:00Z`,
-      remarks: '[TEST RECORD] Follow up on technical quotation QT-2024-TEST02.',
-      assignedTo: 'user_sales_01',
-      assignedToName: 'Rajesh Kumar (Sales)',
-      status: 'SCHEDULED',
-      createdAt: lastWeekStr,
-      updatedAt: yesterdayStr,
-      createdBy: 'user_admin',
-    },
-  ];
+  const lastMonthStr = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10);
 
   // 8 Products across solar categories
   const products: Product[] = [
@@ -966,619 +507,70 @@ const getInitialSyntheticData = (): LocalMockDatabase => {
     },
   ];
 
-  // 4 Quotations in 4 distinct workflow states (Draft, Pending Admin Approval, Changes Requested, Approved)
-  const quotations: Quotation[] = [
-    // 1. DRAFT state
-    {
-      id: 'quote_test_001',
-      quotationNumber: 'QT-2024-TEST01',
-      organizationId: 'org_videep_local_test',
-      customerId: 'cust_test_001',
-      customerName: 'Dr. Anandhi Raj',
-      customerPhone: '+91 99999 00003',
-      customerEmail: 'lead3_anandhi@example.com',
-      customerAddress: '44, Gandhi Road, Rajkot, Gujarat',
-      town: 'Rajkot',
-      consumerNumber: '08-112-990-412',
-      plantSize: '3 kW',
-      structureType: 'Elevated HDGI',
-      solarType: 'On-Grid',
-      phase: 'Single Phase',
-      assignedSalespersonId: 'user_sales_03',
-      assignedSalespersonName: 'Amit Sharma (Sales)',
-      validUntil: tomorrowStr,
-      items: [
-        {
-          productId: 'prod_001',
-          productName: 'Waaree 550W Mono PERC Solar Panel',
-          sku: 'SOL-PNL-550-MONO',
-          hsnCode: '85414011',
-          quantity: 6,
-          unit: 'NOS',
-          unitPrice: 12500,
-          discountPercent: 0,
-          discountAmount: 0,
-          taxableAmount: 75000,
-          taxRate: 12,
-          taxAmount: 9000,
-          total: 84000,
-        },
-        {
-          productId: 'prod_003',
-          productName: 'Growatt 3.3kW Single Phase On-Grid Inverter',
-          sku: 'SOL-INV-3.3KW',
-          hsnCode: '85044090',
-          quantity: 1,
-          unit: 'NOS',
-          unitPrice: 38000,
-          discountPercent: 0,
-          discountAmount: 0,
-          taxableAmount: 38000,
-          taxRate: 12,
-          taxAmount: 4560,
-          total: 42560,
-        },
-        {
-          productId: 'prod_008',
-          productName: 'Galvanized Mounting Structure Kit 3kW',
-          sku: 'SOL-STR-3KW',
-          hsnCode: '73089090',
-          quantity: 1,
-          unit: 'SET',
-          unitPrice: 22000,
-          discountPercent: 0,
-          discountAmount: 0,
-          taxableAmount: 22000,
-          taxRate: 18,
-          taxAmount: 3960,
-          total: 25960,
-        },
-      ],
-      subtotal: 135000,
-      totalDiscount: 0,
-      taxableAmount: 135000,
-      totalTax: 17520,
-      grandTotal: 185000,
-      ebCharge: 2500,
-      nationalSubsidy: 78000,
-      stateSubsidy: 0,
-      netCost: 109500,
-      termsAndConditions: '1. 25 Years performance warranty on Solar PV modules.\n2. 5 Years comprehensive replacement warranty on Inverters.',
-      status: 'DRAFT',
-      adminApprovalStatus: 'PENDING',
-      version: 1,
-    },
-    // 2. PENDING ADMIN APPROVAL state
-    {
-      id: 'quote_test_002',
-      quotationNumber: 'QT-2024-TEST02',
-      organizationId: 'org_videep_local_test',
-      customerId: 'cust_test_002',
-      customerName: 'Sundaram Textiles Limited / K. Murugan',
-      customerPhone: '+91 99999 00001',
-      customerEmail: 'lead1_sundaram@example.com',
-      customerAddress: '42, Weavers Colony, Industrial Area, Ahmedabad',
-      town: 'Ahmedabad',
-      consumerNumber: '03-124-009-842',
-      plantSize: '25 kW',
-      structureType: 'Elevated Structure',
-      solarType: 'On-Grid',
-      phase: 'Three Phase',
-      assignedSalespersonId: 'user_sales_01',
-      assignedSalespersonName: 'Prem Technical Engineer',
-      validUntil: tomorrowStr,
-      items: [
-        {
-          productId: 'prod_001',
-          productName: 'Waaree 550W Mono PERC Solar Panel',
-          sku: 'SOL-PNL-550-MONO',
-          hsnCode: '85414011',
-          quantity: 46,
-          unit: 'NOS',
-          unitPrice: 12000,
-          discountPercent: 0,
-          discountAmount: 0,
-          taxableAmount: 552000,
-          taxRate: 12,
-          taxAmount: 66240,
-          total: 618240,
-        },
-        {
-          productId: 'prod_003',
-          productName: 'Growatt 25kW 3-Phase On-Grid Inverter',
-          sku: 'SOL-INV-25KW',
-          hsnCode: '85044090',
-          quantity: 1,
-          unit: 'NOS',
-          unitPrice: 135000,
-          discountPercent: 0,
-          discountAmount: 0,
-          taxableAmount: 135000,
-          taxRate: 12,
-          taxAmount: 16200,
-          total: 151200,
-        },
-      ],
-      subtotal: 1098000,
-      totalDiscount: 0,
-      taxableAmount: 1098000,
-      totalTax: 152000,
-      grandTotal: 1250000,
-      ebCharge: 5000,
-      nationalSubsidy: 0,
-      stateSubsidy: 0,
-      netCost: 1255000,
-      termsAndConditions: '1. Standard 14 VIDEEP SOLAR corporate terms apply.',
-      status: 'PENDING_ADMIN_APPROVAL',
-      adminApprovalStatus: 'PENDING',
-      version: 1,
-    },
-    // 3. CHANGES REQUESTED state
-    {
-      id: 'quote_test_003',
-      quotationNumber: 'QT-2024-TEST03',
-      organizationId: 'org_videep_local_test',
-      customerId: 'cust_test_003',
-      customerName: 'Kovai Cold Storage Logistics / V. Sundaresan',
-      customerPhone: '+91 99999 00004',
-      customerEmail: 'lead4_kovai@example.com',
-      customerAddress: 'NH-48 Logistics Hub, Vadodara',
-      town: 'Vadodara',
-      consumerNumber: '07-331-890-112',
-      plantSize: '40 kW',
-      structureType: 'Elevated HDGI 80 Micron',
-      solarType: 'On-Grid with Battery Ready',
-      phase: 'Three Phase',
-      assignedSalespersonId: 'user_sales_01',
-      assignedSalespersonName: 'Prem Technical Engineer',
-      validUntil: tomorrowStr,
-      items: [
-        {
-          productId: 'prod_001',
-          productName: 'Waaree 550W Mono PERC Solar Panel',
-          sku: 'SOL-PNL-550-MONO',
-          hsnCode: '85414011',
-          quantity: 74,
-          unit: 'NOS',
-          unitPrice: 11800,
-          discountPercent: 0,
-          discountAmount: 0,
-          taxableAmount: 873200,
-          taxRate: 12,
-          taxAmount: 104784,
-          total: 977984,
-        },
-      ],
-      subtotal: 1740000,
-      totalDiscount: 0,
-      taxableAmount: 1740000,
-      totalTax: 240000,
-      grandTotal: 1980000,
-      ebCharge: 10000,
-      nationalSubsidy: 0,
-      stateSubsidy: 0,
-      netCost: 1990000,
-      termsAndConditions: '1. Standard 14 VIDEEP SOLAR corporate terms apply.',
-      status: 'CHANGES_REQUESTED',
-      adminApprovalStatus: 'CHANGES_REQUESTED',
-      adminReviewNotes: 'Please verify rooftop cable run length (measured 45M on site) and apply the 5% festival commercial concession.',
-      adminReviewedBy: 'admin_user_01',
-      adminReviewedByName: 'Videep Super Administrator',
-      adminReviewedAt: yesterdayStr,
-      version: 1,
-    },
-    // 4. APPROVED state
-    {
-      id: 'quote_test_004',
-      quotationNumber: 'QT-2024-TEST04',
-      organizationId: 'org_videep_local_test',
-      customerId: 'cust_test_004',
-      customerName: 'Green Valley Apartments / P. Natarajan',
-      customerPhone: '+91 99999 00005',
-      customerEmail: 'lead5_greenvalley@example.com',
-      customerAddress: 'Green Valley Society, Ring Road, Bhavnagar',
-      town: 'Bhavnagar',
-      consumerNumber: '08-441-209-771',
-      plantSize: '10 kW',
-      structureType: 'Elevated Structure',
-      solarType: 'On-Grid',
-      phase: 'Three Phase',
-      assignedSalespersonId: 'user_sales_02',
-      assignedSalespersonName: 'Prem Technical Engineer',
-      validUntil: tomorrowStr,
-      items: [
-        {
-          productId: 'prod_001',
-          productName: 'Tata Power 545W Solar Panel',
-          sku: 'SOL-PNL-TATA-545',
-          hsnCode: '85414011',
-          quantity: 18,
-          unit: 'NOS',
-          unitPrice: 12500,
-          discountPercent: 0,
-          discountAmount: 0,
-          taxableAmount: 225000,
-          taxRate: 12,
-          taxAmount: 27000,
-          total: 252000,
-        },
-      ],
-      subtotal: 475000,
-      totalDiscount: 0,
-      taxableAmount: 475000,
-      totalTax: 65000,
-      grandTotal: 540000,
-      ebCharge: 2500,
-      nationalSubsidy: 78000,
-      stateSubsidy: 0,
-      netCost: 464500,
-      termsAndConditions: '1. Standard 14 VIDEEP SOLAR corporate terms apply.',
-      status: 'APPROVED',
-      adminApprovalStatus: 'APPROVED',
-      adminReviewedBy: 'admin_user_01',
-      adminReviewedByName: 'Videep Super Administrator',
-      adminReviewedAt: lastWeekStr,
-      version: 2,
-    },
-  ];
-
-  // 3 Sample Sales Orders (Draft, Accepted, Stock Shortage)
-  const salesOrders: SalesOrder[] = [
-    {
-      id: 'so_test_001',
-      salesOrderNumber: 'SO-2026-TEST01',
-      organizationId: 'org_videep_local_test',
-      customerId: 'cust_test_004',
-      customerName: 'Green Valley Apartments / P. Natarajan',
-      customerPhone: '+91 99999 00005',
-      quotationId: 'quote_test_004',
-      quotationNumber: 'QT-2024-TEST04',
-      items: quotations[3].items,
-      quantity: 19,
-      subtotal: 475000,
-      totalDiscount: 0,
-      taxableAmount: 475000,
-      totalTax: 65000,
-      total: 540000,
-      deliveryAddress: 'Green Valley Society, Ring Road, Bhavnagar',
-      expectedDeliveryDate: tomorrowStr,
-      assignedSalespersonId: 'user_sales_02',
-      assignedSalespersonName: 'Pooja Patel (Sales)',
-      status: 'ACCEPTED',
-      stockStatus: 'RESERVED',
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'user_sales_02',
-    },
-    {
-      id: 'so_test_002',
-      salesOrderNumber: 'SO-2026-TEST02',
-      organizationId: 'org_videep_local_test',
-      customerId: 'cust_test_005',
-      customerName: 'Kaveri Hospital Rooftop',
-      customerPhone: '+91 99999 00012',
-      quotationId: 'quote_test_005',
-      quotationNumber: 'QT-2024-TEST05',
-      items: [],
-      quantity: 140,
-      subtotal: 3400000,
-      totalDiscount: 0,
-      taxableAmount: 3400000,
-      totalTax: 450000,
-      total: 3850000,
-      deliveryAddress: 'Kaveri Hospital, Gandhinagar Highway, Gujarat',
-      expectedDeliveryDate: tomorrowStr,
-      assignedSalespersonId: 'user_sales_01',
-      assignedSalespersonName: 'Rajesh Kumar (Sales)',
-      status: 'CONFIRMED',
-      stockStatus: 'SHORTAGE', // Low inventory trigger!
-      createdAt: yesterdayStr,
-      updatedAt: todayStr,
-      createdBy: 'user_sales_01',
-    },
-    {
-      id: 'so_test_003',
-      salesOrderNumber: 'SO-2026-TEST03',
-      organizationId: 'org_videep_local_test',
-      customerId: 'cust_test_002',
-      customerName: 'Sundaram Textiles Limited',
-      customerPhone: '+91 99999 00001',
-      quotationId: 'quote_test_002',
-      quotationNumber: 'QT-2024-TEST02',
-      items: quotations[1].items,
-      quantity: 47,
-      subtotal: 1098000,
-      totalDiscount: 0,
-      taxableAmount: 1098000,
-      totalTax: 152000,
-      total: 1250000,
-      deliveryAddress: '42, Weavers Colony, Industrial Area, Ahmedabad',
-      expectedDeliveryDate: tomorrowStr,
-      assignedSalespersonId: 'user_sales_01',
-      assignedSalespersonName: 'Prem Technical Engineer',
-      status: 'ACCEPTED',
-      stockStatus: 'FULFILLED',
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'user_sales_01',
-    },
-  ];
-
-  // 4 Sample Invoices (Paid, Partially Paid, Unpaid, Overdue)
-  const invoices: Invoice[] = [
-    {
-      id: 'inv_test_001',
-      organizationId: 'org_videep_local_test',
-      invoiceNumber: 'INV-2026-TEST01',
-      invoiceType: 'TAX_INVOICE',
-      salesOrderId: 'so_test_001',
-      salesOrderNumber: 'SO-2026-TEST01',
-      customerId: 'cust_test_004',
-      customerName: 'Green Valley Apartments',
-      customerGstin: '24AAACG1234A1Z1',
-      customerPhone: '+91 99999 00005',
-      invoiceDate: lastWeekStr,
-      dueDate: todayStr,
-      items: [],
-      subtotal: 475000,
-      discount: 0,
-      totalDiscount: 0,
-      taxableAmount: 475000,
-      tax: 65000,
-      totalTax: 65000,
-      taxBreakup: { cgst: 32500, sgst: 32500, igst: 0, cess: 0 },
-      roundOff: 0,
-      grandTotal: 540000,
-      paidAmount: 540000, // Fully Paid
-      outstandingAmount: 0,
-      status: 'PAID',
-      paymentStatus: 'PAID',
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'admin_user_01',
-    },
-    {
-      id: 'inv_test_002',
-      organizationId: 'org_videep_local_test',
-      invoiceNumber: 'INV-2026-TEST02',
-      invoiceType: 'TAX_INVOICE',
-      salesOrderId: 'so_test_003',
-      salesOrderNumber: 'SO-2026-TEST03',
-      customerId: 'cust_test_002',
-      customerName: 'Sundaram Textiles Limited',
-      customerGstin: '24AAACS5678B1Z2',
-      customerPhone: '+91 99999 00001',
-      invoiceDate: lastWeekStr,
-      dueDate: tomorrowStr,
-      items: [],
-      subtotal: 1098000,
-      discount: 0,
-      totalDiscount: 0,
-      taxableAmount: 1098000,
-      tax: 152000,
-      totalTax: 152000,
-      taxBreakup: { cgst: 76000, sgst: 76000, igst: 0, cess: 0 },
-      roundOff: 0,
-      grandTotal: 1250000,
-      paidAmount: 600000, // Partially Paid
-      outstandingAmount: 650000,
-      status: 'PARTIALLY_PAID',
-      paymentStatus: 'PARTIALLY_PAID',
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'admin_user_01',
-    },
-    {
-      id: 'inv_test_003',
-      organizationId: 'org_videep_local_test',
-      invoiceNumber: 'INV-2026-TEST03',
-      invoiceType: 'TAX_INVOICE',
-      salesOrderId: 'so_test_002',
-      salesOrderNumber: 'SO-2026-TEST02',
-      customerId: 'cust_test_005',
-      customerName: 'Kaveri Hospital Rooftop',
-      customerGstin: '24AAACK9012C1Z3',
-      customerPhone: '+91 99999 00012',
-      invoiceDate: lastWeekStr,
-      dueDate: yesterdayStr, // OVERDUE!
-      items: [],
-      subtotal: 3400000,
-      discount: 0,
-      totalDiscount: 0,
-      taxableAmount: 3400000,
-      tax: 450000,
-      totalTax: 450000,
-      taxBreakup: { cgst: 225000, sgst: 225000, igst: 0, cess: 0 },
-      roundOff: 0,
-      grandTotal: 3850000,
-      paidAmount: 1000000, // Partially paid advance, remaining is overdue
-      outstandingAmount: 2850000,
-      status: 'OVERDUE',
-      paymentStatus: 'OVERDUE',
-      createdAt: lastWeekStr,
-      updatedAt: todayStr,
-      createdBy: 'admin_user_01',
-    },
-    {
-      id: 'inv_test_004',
-      organizationId: 'org_videep_local_test',
-      invoiceNumber: 'INV-2026-TEST04',
-      invoiceType: 'TAX_INVOICE',
-      salesOrderId: 'so_test_004',
-      salesOrderNumber: 'SO-2026-TEST04',
-      customerId: 'cust_test_007',
-      customerName: 'Tirupur Garments Unit 2',
-      customerGstin: '24AAACT3456D1Z4',
-      customerPhone: '+91 99999 00007',
-      invoiceDate: yesterdayStr,
-      dueDate: tomorrowStr,
-      items: [],
-      subtotal: 860000,
-      discount: 0,
-      totalDiscount: 0,
-      taxableAmount: 860000,
-      tax: 120000,
-      totalTax: 120000,
-      taxBreakup: { cgst: 60000, sgst: 60000, igst: 0, cess: 0 },
-      roundOff: 0,
-      grandTotal: 980000,
-      paidAmount: 0, // Unpaid
-      outstandingAmount: 980000,
-      status: 'UNPAID',
-      paymentStatus: 'UNPAID',
-      createdAt: yesterdayStr,
-      updatedAt: todayStr,
-      createdBy: 'admin_user_01',
-    },
-  ];
-
-  // 3 Payments
-  const payments: PaymentReceipt[] = [
-    {
-      id: 'pay_test_001',
-      organizationId: 'org_videep_local_test',
-      receiptNumber: 'RCT-2026-TEST01',
-      customerId: 'cust_test_004',
-      customerName: 'Green Valley Apartments',
-      invoiceId: 'inv_test_001',
-      invoiceNumber: 'INV-2026-TEST01',
-      amount: 540000,
-      paymentDate: lastWeekStr,
-      paymentMode: 'NEFT',
-      referenceNumber: 'UTR-TEST-88123019',
-      receivedBy: 'admin_user_01',
-      receivedByName: 'Videep Super Administrator',
-      remarks: '[TEST RECORD] Full balance settlement via bank transfer.',
-      createdAt: lastWeekStr,
-      updatedAt: lastWeekStr,
-      createdBy: 'admin_user_01',
-    },
-    {
-      id: 'pay_test_002',
-      organizationId: 'org_videep_local_test',
-      receiptNumber: 'RCT-2026-TEST02',
-      customerId: 'cust_test_002',
-      customerName: 'Sundaram Textiles Limited',
-      invoiceId: 'inv_test_002',
-      invoiceNumber: 'INV-2026-TEST02',
-      amount: 600000,
-      paymentDate: lastWeekStr,
-      paymentMode: 'RTGS',
-      referenceNumber: 'UTR-TEST-99214088',
-      receivedBy: 'admin_user_01',
-      receivedByName: 'Videep Super Administrator',
-      remarks: '[TEST RECORD] Advance payment for materials mobilization.',
-      createdAt: lastWeekStr,
-      updatedAt: lastWeekStr,
-      createdBy: 'admin_user_01',
-    },
-    {
-      id: 'pay_test_003',
-      organizationId: 'org_videep_local_test',
-      receiptNumber: 'RCT-2026-TEST03',
-      customerId: 'cust_test_005',
-      customerName: 'Kaveri Hospital Rooftop',
-      invoiceId: 'inv_test_003',
-      invoiceNumber: 'INV-2026-TEST03',
-      amount: 1000000,
-      paymentDate: yesterdayStr,
-      paymentMode: 'CHEQUE',
-      referenceNumber: 'CHQ-TEST-440219',
-      receivedBy: 'admin_user_01',
-      receivedByName: 'Videep Super Administrator',
-      remarks: '[TEST RECORD] 1st milestone advance payment.',
-      createdAt: yesterdayStr,
-      updatedAt: yesterdayStr,
-      createdBy: 'admin_user_01',
-    },
-  ];
-
-  // 6 Local Notifications
-  const notifications: AppNotification[] = [
-    {
-      id: 'notif_test_001',
-      organizationId: 'org_videep_local_test',
-      userId: 'admin_user_01',
-      title: 'Quotation Approval Required',
-      message: 'Quotation #QT-2024-TEST02 for Sundaram Textiles Ltd submitted by Prem Technical Engineer. Action: Review Quotation',
-      type: 'INFO',
-      actionUrl: '/quotations?preview=quote_test_002',
-      read: false,
-      createdAt: todayStr,
-    },
-    {
-      id: 'notif_test_002',
-      organizationId: 'org_videep_local_test',
-      userId: 'user_tech_01',
-      title: 'Quotation Changes Requested',
-      message: 'Admin requested changes on #QT-2024-TEST03 for Kovai Cold Storage: Verify cable length and apply 5% concession.',
-      type: 'WARNING',
-      actionUrl: '/quotations?preview=quote_test_003',
-      read: false,
-      createdAt: yesterdayStr,
-    },
-    {
-      id: 'notif_test_003',
-      organizationId: 'org_videep_local_test',
-      userId: 'user_sales_02',
-      title: 'Quotation Approved',
-      message: 'Quotation #QT-2024-TEST04 for Green Valley Apartments has been approved by Admin and is ready for customer dispatch.',
-      type: 'SUCCESS',
-      actionUrl: '/quotations?preview=quote_test_004',
-      read: true,
-      createdAt: lastWeekStr,
-    },
-    {
-      id: 'notif_test_004',
-      organizationId: 'org_videep_local_test',
-      userId: 'user_sales_01',
-      title: 'New Lead Assigned',
-      message: 'High priority lead [TEST] Sundaram Textiles Ltd (₹12,50,000) assigned to you.',
-      type: 'INFO',
-      actionUrl: '/crm/leads',
-      read: true,
-      createdAt: lastWeekStr,
-    },
-    {
-      id: 'notif_test_005',
-      organizationId: 'org_videep_local_test',
-      userId: 'user_tech_01',
-      title: 'Technical Site Survey Assigned',
-      message: 'Technical site survey requested for [TEST] Sri Murugan Rice Mill in Surat.',
-      type: 'INFO',
-      actionUrl: '/crm/leads',
-      read: false,
-      createdAt: yesterdayStr,
-    },
-    {
-      id: 'notif_test_006',
-      organizationId: 'org_videep_local_test',
-      userId: 'user_sales_01',
-      title: 'Follow-Up Due Today',
-      message: 'Scheduled customer phone follow-up due with Kovai Cold Storage Logistics.',
-      type: 'WARNING',
-      actionUrl: '/crm/follow-ups',
-      read: false,
-      createdAt: todayStr,
-    },
-  ];
-
   return {
-    leads,
-    salesOrderForms,
-    siteSurveyChecklists,
-    followUps,
+    leads: [],
+    salesOrderForms: {},
+    siteSurveyChecklists: {},
+    followUps: [],
     customers: [],
     opportunities: [],
-    quotations,
+    quotations: [],
     quotationTemplates: [],
     products,
     stockMovements: [],
-    salesOrders,
-    invoices,
-    payments,
-    notifications,
+    locations: [
+      {
+        id: 'loc_main_org_videep_local_test',
+        organizationId: 'org_videep_local_test',
+        name: 'Main Central Warehouse',
+        code: 'WH-MAIN',
+        type: 'WAREHOUSE',
+        address: 'Titanium City Centre, Prahlad Nagar, Ahmedabad, Gujarat',
+        city: 'Ahmedabad',
+        state: 'Gujarat',
+        isPrimary: true,
+        isActive: true,
+        createdAt: lastWeekStr,
+        updatedAt: todayStr,
+      },
+      {
+        id: 'loc_surat_org_videep_local_test',
+        organizationId: 'org_videep_local_test',
+        name: 'Surat Regional Depot',
+        code: 'DEPOT-SURAT',
+        type: 'DEPOT',
+        address: 'Plot 18, GIDC Industrial Estate, Surat, Gujarat',
+        city: 'Surat',
+        state: 'Gujarat',
+        isPrimary: false,
+        isActive: true,
+        createdAt: lastWeekStr,
+        updatedAt: todayStr,
+      },
+      {
+        id: 'loc_vadodara_org_videep_local_test',
+        organizationId: 'org_videep_local_test',
+        name: 'Vadodara Project Site',
+        code: 'SITE-VADODARA',
+        type: 'CUSTOMER_SITE',
+        address: '45, Makarpura Industrial Area, Vadodara, Gujarat',
+        city: 'Vadodara',
+        state: 'Gujarat',
+        isPrimary: false,
+        isActive: true,
+        createdAt: lastWeekStr,
+        updatedAt: todayStr,
+      },
+    ],
+    salesOrders: [],
+    dispatches: [],
+    invoices: [],
+    payments: [],
+    notifications: [],
     auditLogs: [],
+    users: getInitialSyntheticUsers(todayStr, lastWeekStr, lastMonthStr),
+    roles: getInitialSyntheticRoles(),
+    organization: getInitialSyntheticOrganization(),
   };
 };
 
@@ -1587,7 +579,7 @@ const getInitialSyntheticData = (): LocalMockDatabase => {
 // -----------------------------------------------------------------------------
 class LocalTestStore {
   private db: LocalMockDatabase | null = null;
-  private testModeActive: boolean = true; // Default to active for local testing per prompt
+  private testModeActive: boolean = false; // Default to FALSE: Live Firebase Firestore backend is connected by default
 
   constructor() {
     this.init();
@@ -1596,13 +588,54 @@ class LocalTestStore {
   private init() {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
+        // Clean up all legacy mock stores containing obsolete test data and duplicate leads
+        ['videep_local_mock_data_v1', 'videep_local_mock_data_v2', 'videep_local_mock_data_v3', 'videep_clean_store_v4'].forEach(k => {
+          try { window.localStorage.removeItem(k); } catch { }
+        });
+
         const storedFlag = window.localStorage.getItem(TEST_MODE_FLAG_KEY);
-        // Default to true if not explicitly turned off
-        this.testModeActive = storedFlag !== 'false';
+        // Default to FALSE: Live Firebase Firestore backend is active by default
+        this.testModeActive = storedFlag === 'true';
 
         const storedData = window.localStorage.getItem(LOCAL_STORAGE_KEY);
         if (storedData) {
           this.db = JSON.parse(storedData);
+
+          if (this.db) {
+            // Purge any synthetic mock leads/data
+            this.db.leads = (this.db.leads || []).filter(l => !l.id.startsWith('test_lead_') && !(l.leadNumber && /^LD-2026-000/.test(l.leadNumber)));
+            this.db.customers = (this.db.customers || []).filter(c => !c.id.startsWith('cust_test_'));
+            this.db.followUps = (this.db.followUps || []).filter(f => !f.id.startsWith('test_fu_') && !f.id.startsWith('fu_test_'));
+            this.db.opportunities = (this.db.opportunities || []).filter(o => !o.id.startsWith('test_opp_') && !o.id.startsWith('opp_test_'));
+            this.db.quotations = (this.db.quotations || []).filter(q => !q.id.startsWith('quote_test_'));
+            this.db.salesOrders = (this.db.salesOrders || []).filter(s => !s.id.startsWith('so_test_'));
+            this.db.invoices = (this.db.invoices || []).filter(i => !i.id.startsWith('inv_test_'));
+            this.db.payments = (this.db.payments || []).filter(p => !p.id.startsWith('pay_test_'));
+
+            // Purge any synthetic mock users except the genuine user accounts
+            const realEmails = ['admin@videepsolar.com', 'sreeduvarakarajendran@gmail.com', 'sreeduvaraka2003@gmail.com', 'vinothkumarthangavel05@gmail.com'];
+            this.db.users = (this.db.users || []).filter(u => realEmails.includes((u.email || '').toLowerCase().trim()));
+            if (this.db.users.length < 4) {
+              this.db.users = getInitialSyntheticUsers();
+            }
+
+            // Deduplicate leads by id and leadNumber
+            const seenIds = new Set<string>();
+            this.db.leads = (this.db.leads || []).filter(l => {
+              const key = (l.leadNumber || l.id || '').toUpperCase();
+              if (seenIds.has(key)) return false;
+              seenIds.add(key);
+              return true;
+            });
+          }
+
+          if (!this.db?.roles || this.db.roles.length === 0) {
+            this.db!.roles = getInitialSyntheticRoles();
+          }
+          if (!this.db?.organization) {
+            this.db!.organization = getInitialSyntheticOrganization();
+          }
+          this.persist();
         } else {
           this.db = getInitialSyntheticData();
           this.persist();
@@ -1630,13 +663,20 @@ class LocalTestStore {
     return this.testModeActive;
   }
 
+  public getDatabase(): LocalMockDatabase {
+    if (!this.db) {
+      this.init();
+    }
+    return this.db || getInitialSyntheticData();
+  }
+
   public setTestMode(active: boolean) {
     this.testModeActive = active;
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(TEST_MODE_FLAG_KEY, active ? 'true' : 'false');
       }
-    } catch {}
+    } catch { }
   }
 
   public setTestModeActive(active: boolean) {
@@ -1660,11 +700,16 @@ class LocalTestStore {
       quotationTemplates: [],
       products: [],
       stockMovements: [],
+      locations: [],
       salesOrders: [],
+      dispatches: [],
       invoices: [],
       payments: [],
       notifications: [],
       auditLogs: [],
+      users: getInitialSyntheticUsers(),
+      roles: getInitialSyntheticRoles(),
+      organization: getInitialSyntheticOrganization(),
     };
     this.persist();
   }
@@ -1692,8 +737,15 @@ class LocalTestStore {
   // ---------------------------------------------------------------------------
   // CRM METHODS
   // ---------------------------------------------------------------------------
-  public getLeads(): Lead[] {
-    return [...(this.db?.leads || [])];
+  public getLeads(includeDeleted: boolean = false): Lead[] {
+    if (includeDeleted) {
+      return [...(this.db?.leads || [])];
+    }
+    return (this.db?.leads || []).filter(l => !l.isDeleted);
+  }
+
+  public getDeletedLeads(): Lead[] {
+    return (this.db?.leads || []).filter(l => Boolean(l.isDeleted));
   }
 
   public getLead(id: string): Lead | null {
@@ -1705,7 +757,9 @@ class LocalTestStore {
     const newLead: Lead = {
       ...input,
       id,
-      leadNumber: `TEST-LEAD-${String((this.db?.leads.length || 0) + 1).padStart(3, '0')}`,
+      leadNumber: `LD-2026-${String((this.db?.leads.length || 0) + 1).padStart(3, '0')}`,
+      salesOrderFormStatus: input.salesOrderFormStatus || 'NOT_STARTED',
+      siteSurveyFormStatus: input.siteSurveyFormStatus || 'NOT_STARTED',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -1727,11 +781,294 @@ class LocalTestStore {
     return this.db.leads[idx];
   }
 
-  public deleteLead(id: string): boolean {
+  public importLeads(
+    leadsData: Array<Partial<Lead>>,
+    user?: { uid: string; name: string; role?: string }
+  ): Lead[] {
+    if (!this.db) throw new Error('Database not initialized');
+    if (user?.role !== 'ADMIN') {
+      throw new Error('Unauthorized: Only administrators have permission to import lead files.');
+    }
+    const createdLeads: Lead[] = [];
+    for (const data of leadsData) {
+      createdLeads.push(this.createLead(data));
+    }
+    this.logAudit({
+      id: `local_audit_${Date.now()}_import`,
+      organizationId: leadsData[0]?.organizationId || 'org_videep_local_test',
+      userId: user.uid,
+      userName: user.name,
+      userRole: user.role,
+      module: 'CRM',
+      action: 'LEADS_IMPORTED',
+      recordId: createdLeads[0]?.id || 'import_batch',
+      timestamp: new Date().toISOString(),
+      details: `Imported ${createdLeads.length} leads in batch`,
+    });
+    return createdLeads;
+  }
+
+  public assignLead(
+    leadId: string,
+    assignedTo: string,
+    assignedToName: string,
+    user?: { uid: string; name: string; role?: string }
+  ): Lead {
+    if (!this.db) throw new Error('Database not initialized');
+    if (user?.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot assign or reassign leads to other users.');
+    }
+    const lead = this.getLead(leadId);
+    if (!lead) throw new Error('Lead not found');
+    const newStatus = lead.status === 'NEW' ? 'ASSIGNED' : lead.status;
+    const updated = this.updateLead(leadId, {
+      assignedTo,
+      assignedToName,
+      status: newStatus,
+      updatedAt: new Date().toISOString(),
+    });
+    this.logAudit({
+      id: `local_audit_${Date.now()}_assign`,
+      organizationId: lead.organizationId,
+      userId: user?.uid || 'admin',
+      userName: user?.name || 'Admin',
+      userRole: user?.role || 'ADMIN',
+      module: 'CRM',
+      action: 'LEAD_ASSIGNED',
+      recordId: lead.id,
+      recordNumber: lead.leadNumber,
+      timestamp: new Date().toISOString(),
+      details: `Lead ${lead.leadNumber} assigned to ${assignedToName}`,
+    });
+    return updated;
+  }
+
+  public deleteLead(id: string, currentUser?: { uid: string; name: string; role?: string }): boolean {
+    if (currentUser && currentUser.role !== 'ADMIN') {
+      throw new Error('Unauthorized: Only administrators with the ADMIN role can delete leads.');
+    }
     if (!this.db) return false;
-    this.db.leads = this.db.leads.filter(l => l.id !== id);
+    const lead = this.db.leads.find(l => l.id === id);
+    if (!lead) return false;
+    const now = new Date().toISOString();
+    lead.isDeleted = true;
+    lead.deletedAt = now;
+    lead.deletedBy = currentUser?.uid || 'usr_admin';
+    lead.deletedByName = currentUser?.name || 'Administrator';
+
+    // Cascade delete all related information: quotations, sales orders, invoices, dispatches, payments, follow-ups
+    const linkedQuoteIds = (this.db.quotations || [])
+      .filter(q => q.leadId === id || q.id === lead.quotationId)
+      .map(q => q.id);
+
+    const linkedSoIds = (this.db.salesOrders || [])
+      .filter(so => so.leadId === id || so.id === lead.salesOrderId || (so.quotationId && linkedQuoteIds.includes(so.quotationId)))
+      .map(so => so.id);
+
+    const linkedInvoiceIds = (this.db.invoices || [])
+      .filter(inv => (inv.salesOrderId && linkedSoIds.includes(inv.salesOrderId)) || inv.leadId === id)
+      .map(inv => inv.id);
+
+    this.db.quotations = (this.db.quotations || []).filter(q => !linkedQuoteIds.includes(q.id));
+    this.db.salesOrders = (this.db.salesOrders || []).filter(so => !linkedSoIds.includes(so.id));
+    this.db.invoices = (this.db.invoices || []).filter(inv => !linkedInvoiceIds.includes(inv.id));
+    this.db.payments = (this.db.payments || []).filter(p => !p.invoiceId || !linkedInvoiceIds.includes(p.invoiceId));
+    this.db.dispatches = (this.db.dispatches || []).filter(d => !linkedSoIds.includes(d.salesOrderId));
+    this.db.followUps = (this.db.followUps || []).filter(f => f.leadId !== id);
+
+    lead.quotationId = undefined;
+    lead.quotationNumber = undefined;
+    lead.salesOrderId = undefined;
+    lead.salesOrderNumber = undefined;
+
+    this.logAudit({
+      id: `local_audit_${Date.now()}_del`,
+      organizationId: lead.organizationId,
+      userId: currentUser?.uid || 'usr_admin',
+      userName: currentUser?.name || 'Administrator',
+      userRole: currentUser?.role || 'ADMIN',
+      module: 'CRM',
+      action: 'LEAD_DELETE',
+      recordId: lead.id,
+      recordNumber: lead.leadNumber,
+      timestamp: now,
+      details: `Lead ${lead.leadNumber} (${lead.contactPerson}) moved to Recycle Bin with cascade deletion of related records by Admin`,
+    });
     this.persist();
     return true;
+  }
+
+  public restoreLead(id: string, currentUser?: { uid: string; name: string; role?: string }): Lead {
+    if (currentUser && currentUser.role !== 'ADMIN') {
+      throw new Error('Unauthorized: Only administrators with the ADMIN role can restore leads.');
+    }
+    if (!this.db) throw new Error('Database not initialized');
+    const lead = this.db.leads.find(l => l.id === id);
+    if (!lead) throw new Error('Lead not found in Recycle Bin');
+    const now = new Date().toISOString();
+    lead.isDeleted = false;
+    lead.restoredAt = now;
+    lead.restoredBy = currentUser?.uid || 'usr_admin';
+    lead.restoredByName = currentUser?.name || 'Administrator';
+    this.logAudit({
+      id: `local_audit_${Date.now()}_restore`,
+      organizationId: lead.organizationId,
+      userId: currentUser?.uid || 'usr_admin',
+      userName: currentUser?.name || 'Administrator',
+      userRole: currentUser?.role || 'ADMIN',
+      module: 'CRM',
+      action: 'LEAD_RESTORE',
+      recordId: lead.id,
+      recordNumber: lead.leadNumber,
+      timestamp: now,
+      details: `Lead ${lead.leadNumber} (${lead.contactPerson}) restored from Recycle Bin by Admin`,
+    });
+    this.persist();
+    return lead;
+  }
+
+  public permanentlyDeleteLead(
+    id: string, 
+    currentUser?: { uid: string; name: string; role?: string },
+    options?: { forceCascade?: boolean }
+  ): boolean {
+    if (currentUser && currentUser.role !== 'ADMIN') {
+      throw new Error('Unauthorized: Only administrators with the ADMIN role can permanently delete leads.');
+    }
+    if (!this.db) return false;
+    const lead = this.db.leads.find(l => l.id === id);
+    if (!lead) return false;
+
+    // Financial transaction safeguard if not forcing cascade
+    if (!options?.forceCascade) {
+      if (lead.salesOrderId) {
+        throw new Error('Cannot permanently delete lead: This lead has a confirmed Final Sales Order attached.');
+      }
+      const hasOrder = (this.db.salesOrders || []).some(so => so.leadId === id);
+      if (hasOrder) {
+        throw new Error('Cannot permanently delete lead: A linked Sales Order exists for this lead.');
+      }
+      const hasInvoice = (this.db.invoices || []).some(inv => inv.leadId === id);
+      if (hasInvoice) {
+        throw new Error('Cannot permanently delete lead: A linked Tax Invoice exists for this lead.');
+      }
+    }
+
+    // Cascade delete any remaining linked records
+    const linkedQuoteIds = (this.db.quotations || [])
+      .filter(q => q.leadId === id || q.id === lead.quotationId)
+      .map(q => q.id);
+
+    const linkedSoIds = (this.db.salesOrders || [])
+      .filter(so => so.leadId === id || so.id === lead.salesOrderId || (so.quotationId && linkedQuoteIds.includes(so.quotationId)))
+      .map(so => so.id);
+
+    const linkedInvoiceIds = (this.db.invoices || [])
+      .filter(inv => (inv.salesOrderId && linkedSoIds.includes(inv.salesOrderId)) || inv.leadId === id)
+      .map(inv => inv.id);
+
+    this.db.quotations = (this.db.quotations || []).filter(q => !linkedQuoteIds.includes(q.id));
+    this.db.salesOrders = (this.db.salesOrders || []).filter(so => !linkedSoIds.includes(so.id));
+    this.db.invoices = (this.db.invoices || []).filter(inv => !linkedInvoiceIds.includes(inv.id));
+    this.db.payments = (this.db.payments || []).filter(p => !p.invoiceId || !linkedInvoiceIds.includes(p.invoiceId));
+    this.db.dispatches = (this.db.dispatches || []).filter(d => !linkedSoIds.includes(d.salesOrderId));
+    this.db.followUps = (this.db.followUps || []).filter(f => f.leadId !== id);
+
+    this.db.leads = this.db.leads.filter(l => l.id !== id);
+    this.logAudit({
+      id: `local_audit_${Date.now()}_perm_del`,
+      organizationId: lead.organizationId,
+      userId: currentUser?.uid || 'usr_admin',
+      userName: currentUser?.name || 'Administrator',
+      userRole: currentUser?.role || 'ADMIN',
+      module: 'CRM',
+      action: 'LEAD_PERMANENT_DELETE',
+      recordId: lead.id,
+      recordNumber: lead.leadNumber,
+      timestamp: new Date().toISOString(),
+      details: `Lead ${lead.leadNumber} (${lead.contactPerson}) permanently deleted by Admin`,
+    });
+    this.persist();
+    return true;
+  }
+
+  public transferLeadToTechnical(
+    leadId: string,
+    engineerId: string,
+    engineerName: string,
+    reason: string,
+    user?: { uid: string; name: string; role?: string }
+  ): Lead {
+    if (!this.db) throw new Error('Database not initialized');
+    const lead = this.getLead(leadId);
+    if (!lead) throw new Error('Lead not found');
+
+    if (!leadId) throw new Error('Lead ID is required.');
+    if (!engineerId) throw new Error('Please select a valid Technical Engineer.');
+
+    // 1. Mandatory Sales Order Form Completion Validation
+    if (lead.salesOrderFormStatus !== 'COMPLETED' && lead.salesOrderFormStatus !== 'SUBMITTED') {
+      throw new Error(
+        'Cannot transfer lead: Sales Order Form must be completely filled in and successfully saved before assigning this lead to the Technical Team.'
+      );
+    }
+
+    const form = lead.salesOrderForm || this.getSalesOrderForm(leadId);
+    if (!form) {
+      throw new Error('Cannot transfer lead: Sales Order Form data is missing.');
+    }
+    if (!form.savedAt && !form.submittedAt) {
+      throw new Error('Cannot transfer lead: Sales Order Form has not been successfully saved and persisted.');
+    }
+    if (!form.solarPlantCapacity?.trim()) {
+      throw new Error('Cannot transfer lead: Solar Plant Capacity is required on Sales Order Form.');
+    }
+    if (!form.customerName?.trim() && !lead.contactPerson?.trim() && !lead.name?.trim()) {
+      throw new Error('Cannot transfer lead: Customer Name is required on Sales Order Form.');
+    }
+    if (!form.customerContactNumber?.trim() && !lead.phone?.trim()) {
+      throw new Error('Cannot transfer lead: Customer Contact Number is required on Sales Order Form.');
+    }
+    if (!form.billingAddress?.trim() && !lead.address?.trim()) {
+      throw new Error('Cannot transfer lead: Installation/Billing Address is required on Sales Order Form.');
+    }
+
+    // 2. User Authorization Check (Admin, Manager, Sales, or Self-Handling Telecalling permitted)
+    const isSelfHandlingTelecaller =
+      user?.role === 'TELECALLING' && !!lead.telecallingDetails?.selfHandled;
+    if (user?.role && !['ADMIN', 'MANAGER', 'SALES'].includes(user.role) && !isSelfHandlingTelecaller) {
+      throw new Error('Unauthorized: You do not have permission to assign leads to the Technical Team.');
+    }
+
+    const now = new Date().toISOString();
+    const updated = this.updateLead(leadId, {
+      technicalEngineerId: engineerId,
+      technicalEngineerName: engineerName,
+      assignedTechnicalId: engineerId,
+      assignedTechnicalName: engineerName,
+      technicalAssignedAt: now,
+      transferredBy: user?.uid || 'admin',
+      transferredByName: user?.name || 'Admin',
+      transferReason: reason,
+      siteSurveyFormStatus: lead.siteSurveyFormStatus || 'NOT_STARTED',
+      updatedAt: now,
+    });
+
+    this.logAudit({
+      id: `local_audit_${Date.now()}_tech_assign`,
+      organizationId: lead.organizationId,
+      userId: user?.uid || 'admin',
+      userName: user?.name || 'Admin',
+      userRole: user?.role || 'ADMIN',
+      module: 'CRM',
+      action: 'LEAD_TRANSFERRED_TECHNICAL',
+      recordId: lead.id,
+      recordNumber: lead.leadNumber,
+      timestamp: now,
+      details: `Lead ${lead.leadNumber} transferred to Technical Engineer ${engineerName} for Site Survey`,
+    });
+
+    return updated;
   }
 
   public getSalesOrderForm(leadId: string): SalesOrderFormData | null {
@@ -1804,13 +1141,21 @@ class LocalTestStore {
   }
 
   public createQuotation(input: any): Quotation {
-    const id = `quote_test_${Date.now()}`;
+    const id = input.id || `quote_test_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const now = new Date().toISOString();
+    const versionNum = input.quotationVersion || input.version || 1;
     const newQuote: Quotation = {
       ...input,
       id,
-      quotationNumber: `QT-2024-TEST${String((this.db?.quotations.length || 0) + 1).padStart(2, '0')}`,
-      status: input.status || 'DRAFT',
-      version: 1,
+      quotationNumber: input.quotationNumber || `QT-2026-${String((this.db?.quotations.length || 0) + 1).padStart(4, '0')}`,
+      status: input.status || 'PENDING_ADMIN_APPROVAL',
+      adminApprovalStatus: input.adminApprovalStatus || 'PENDING',
+      customerAcceptanceStatus: input.customerAcceptanceStatus || 'AWAITING_CUSTOMER_RESPONSE',
+      version: versionNum,
+      quotationVersion: versionNum,
+      isCurrentVersion: input.isCurrentVersion !== undefined ? input.isCurrentVersion : true,
+      createdAt: input.createdAt || now,
+      updatedAt: input.updatedAt || now,
     };
     this.db?.quotations.unshift(newQuote);
     this.persist();
@@ -1830,24 +1175,57 @@ class LocalTestStore {
     return this.db.quotations[idx];
   }
 
-  public approveQuotation(id: string, adminNotes?: string): Quotation {
+  public approveQuotation(id: string, adminNotes?: string, user?: { uid: string; name: string; role?: string }): Quotation {
     if (!this.db) throw new Error('Database not initialized');
+    if (user?.role && !['ADMIN', 'MANAGER'].includes(user.role)) {
+      throw new Error('Unauthorized: Only Admin or Manager can approve quotations.');
+    }
     const idx = this.db.quotations.findIndex(q => q.id === id || q.quotationNumber === id);
     if (idx === -1) throw new Error(`Quotation ${id} not found`);
+    const now = new Date().toISOString();
+    const current = this.db.quotations[idx];
+    const history = Array.isArray(current.approvalHistory) ? [...current.approvalHistory] : [];
+    history.push({
+      action: 'ADMIN_APPROVED',
+      status: 'APPROVED',
+      actorId: user?.uid || 'admin',
+      actorName: user?.name || 'Videep Super Administrator',
+      actorRole: user?.role || 'ADMIN',
+      timestamp: now,
+      remarks: adminNotes,
+      version: current.quotationVersion || current.version || 1,
+    });
     this.db.quotations[idx] = {
-      ...this.db.quotations[idx],
+      ...current,
       status: 'APPROVED',
       adminApprovalStatus: 'APPROVED',
+      adminApprovedAt: now,
+      adminApprovedBy: user?.uid || 'admin',
       adminReviewNotes: adminNotes,
-      adminReviewedAt: new Date().toISOString(),
-      adminReviewedByName: 'Videep Super Administrator (Local Admin)',
+      adminReviewedAt: now,
+      adminReviewedBy: user?.uid || 'admin',
+      adminReviewedByName: user?.name || 'Videep Super Administrator',
+      approvalHistory: history,
+      updatedAt: now,
     };
-    // Add local notification
+    if (current.leadId) {
+      const lead = this.getLead(current.leadId);
+      if (lead) {
+        this.updateLead(current.leadId, {
+          adminApprovalStatus: 'APPROVED',
+          quotationStatus: 'APPROVED',
+          workflowStage: 'ADMIN_APPROVED',
+          updatedAt: now,
+        });
+      }
+    }
+    // Add local notification with eventKey deduplication
     this.createNotification({
-      title: 'Quotation Approved (Local Test)',
-      message: `Quotation #${this.db.quotations[idx].quotationNumber} approved successfully in test mode.`,
+      eventKey: `quote_approved_${current.id}_v${current.quotationVersion || current.version || 1}`,
+      title: 'Quotation Approved',
+      message: `Quotation #${current.quotationNumber} approved successfully.`,
       type: 'SUCCESS',
-      actionUrl: `/quotations?preview=${id}`,
+      actionUrl: `/quotations?preview=${current.id}`,
     });
     this.persist();
     return this.db.quotations[idx];
@@ -1863,17 +1241,223 @@ class LocalTestStore {
       adminApprovalStatus: 'CHANGES_REQUESTED',
       adminReviewNotes: reason,
       adminReviewedAt: new Date().toISOString(),
-      adminReviewedByName: 'Videep Super Administrator (Local Admin)',
+      adminReviewedByName: 'Videep Super Administrator',
     };
     // Add local notification
     this.createNotification({
-      title: 'Quotation Changes Requested (Local Test)',
+      title: 'Quotation Changes Requested',
       message: `Quotation #${this.db.quotations[idx].quotationNumber}: ${reason}`,
       type: 'WARNING',
       actionUrl: `/quotations?preview=${id}`,
     });
     this.persist();
     return this.db.quotations[idx];
+  }
+
+  public recordCustomerAcceptance(
+    quotationId: string,
+    input: {
+      decision: 'CUSTOMER_APPROVED' | 'CUSTOMER_REJECTED' | 'REVISION_REQUESTED';
+      remarks?: string;
+      evidenceUrl?: string;
+      acceptedAt?: string;
+    },
+    user?: { uid: string; name: string; role?: string }
+  ): Quotation {
+    if (!this.db) throw new Error('Database not initialized');
+    if (user?.role && !['ADMIN', 'MANAGER', 'SALES', 'TELECALLING'].includes(user.role)) {
+      throw new Error(`Unauthorized: Role '${user.role}' cannot record customer quotation response.`);
+    }
+    const q = this.getQuotation(quotationId);
+    if (!q) throw new Error('Quotation not found');
+    if (q.adminApprovalStatus !== 'APPROVED' && q.status !== 'APPROVED') {
+      throw new Error('Customer acceptance can only be recorded after Admin Approval.');
+    }
+    if (q.isCurrentVersion === false) {
+      throw new Error('Cannot record customer acceptance on a superseded quotation version.');
+    }
+    const now = input.acceptedAt || new Date().toISOString();
+    const version = q.quotationVersion || q.version || 1;
+    const history = Array.isArray(q.approvalHistory) ? [...q.approvalHistory] : [];
+    history.push({
+      action: input.decision,
+      status: input.decision,
+      actorId: user?.uid || 'usr_sales',
+      actorName: user?.name || 'User',
+      actorRole: user?.role || 'SALES',
+      timestamp: now,
+      remarks: input.remarks,
+      version,
+    });
+    const nextQuoteStatus: Quotation['status'] =
+      input.decision === 'CUSTOMER_APPROVED' ? 'ACCEPTED'
+        : input.decision === 'CUSTOMER_REJECTED' ? 'REJECTED'
+        : 'CHANGES_REQUESTED';
+
+    const acceptanceDetails = {
+      status: input.decision,
+      updatedAt: now,
+      recordedBy: user?.uid || 'usr_sales',
+      recordedByName: user?.name || 'User',
+      evidenceNote: input.remarks,
+      evidenceUrl: input.evidenceUrl,
+      ...(input.decision === 'CUSTOMER_REJECTED' && input.remarks ? { rejectionReason: input.remarks } : {}),
+      ...(input.decision === 'REVISION_REQUESTED' && input.remarks ? { revisionNotes: input.remarks } : {}),
+    };
+
+    const updatedQuotation = this.updateQuotation(q.id, {
+      status: nextQuoteStatus,
+      customerAcceptanceStatus: input.decision,
+      customerAcceptedAt: input.decision === 'CUSTOMER_APPROVED' ? now : q.customerAcceptedAt,
+      customerAcceptedBy: user?.uid,
+      customerAcceptedByName: user?.name,
+      customerAcceptanceEvidence: input.evidenceUrl,
+      customerRevisionNotes: input.decision === 'REVISION_REQUESTED' ? input.remarks : q.customerRevisionNotes,
+      customerAcceptanceDetails: acceptanceDetails,
+      approvalHistory: history,
+      updatedAt: now,
+    });
+
+    if (q.leadId) {
+      this.updateLead(q.leadId, {
+        customerAcceptanceStatus: input.decision,
+        customerAcceptanceDetails: acceptanceDetails,
+        workflowStage:
+          input.decision === 'CUSTOMER_APPROVED' ? 'CUSTOMER_APPROVED'
+            : input.decision === 'CUSTOMER_REJECTED' ? 'CUSTOMER_REJECTED'
+            : 'REVISION_REQUESTED',
+        updatedAt: now,
+      });
+    }
+
+    this.createNotification({
+      eventKey: `cust_${input.decision.toLowerCase()}_${q.id}_v${version}`,
+      recipientRole: input.decision === 'CUSTOMER_APPROVED' ? 'TELECALLING' : undefined,
+      title: input.decision === 'CUSTOMER_APPROVED'
+        ? 'Customer Accepted Quotation — Create Final Sales Order'
+        : `Customer Response: ${input.decision}`,
+      message: `Quotation #${q.quotationNumber}: ${input.decision}`,
+      type: input.decision === 'CUSTOMER_APPROVED' ? 'CUSTOMER_APPROVED' : 'WARNING',
+      actionUrl: `/quotations?preview=${q.id}`,
+    });
+
+    return updatedQuotation;
+  }
+
+  public createFinalSalesOrder(
+    quotationId: string,
+    user: { uid: string; name: string; role?: string },
+    options?: { idempotencyKey?: string; remarks?: string }
+  ): { quotation: Quotation; salesOrder: SalesOrder } {
+    if (!this.db) throw new Error('Database not initialized');
+    if (user.role !== 'SALES' && user.role !== 'TELECALLING' && user.role !== 'ADMIN' && user.role !== 'MANAGER') {
+      throw new Error(`Unauthorized: Role '${user.role || 'UNKNOWN'}' is not permitted to create the Final Sales Order.`);
+    }
+
+    const quotation = this.getQuotation(quotationId);
+    if (!quotation) throw new Error('Quotation not found');
+    if (quotation.isCurrentVersion === false) {
+      throw new Error('Cannot create Final Sales Order from a superseded quotation version.');
+    }
+    if (quotation.adminApprovalStatus !== 'APPROVED') {
+      throw new Error('Final Sales Order requires an Admin Approved quotation.');
+    }
+    if (quotation.customerAcceptanceStatus !== 'CUSTOMER_APPROVED') {
+      throw new Error('Final Sales Order requires recorded Customer Acceptance (CUSTOMER_APPROVED).');
+    }
+
+    const lead = quotation.leadId ? this.getLead(quotation.leadId) : null;
+    if (quotation.leadId && !lead) {
+      throw new Error('Linked lead reference not found.');
+    }
+    if (lead && lead.siteSurveyFormStatus !== 'COMPLETED' && lead.siteSurveyStatus !== 'COMPLETED') {
+      throw new Error('Site Survey must be submitted (COMPLETED) before creating Final Sales Order.');
+    }
+
+    if (quotation.salesOrderId) {
+      const existingSo = this.getSalesOrder(quotation.salesOrderId);
+      if (existingSo) {
+        throw new Error(`Quotation already converted to Sales Order: ${existingSo.salesOrderNumber}. Duplicate conversion prevented.`);
+      }
+    }
+    const existingSo = this.getSalesOrders().find(so => so.quotationId === quotation.id);
+    if (existingSo) {
+      throw new Error(`A Sales Order (${existingSo.salesOrderNumber}) already exists for this quotation. Duplicate conversion prevented.`);
+    }
+
+    const now = new Date().toISOString();
+    const salesOrderNumber = `SO-${new Date().getFullYear()}-${String(this.getSalesOrders().length + 1).padStart(4, '0')}`;
+    const expectedDelivery = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const totalQty = (quotation.items || []).reduce((acc, it) => acc + (it.quantity || 0), 0);
+
+    const salesOrder: SalesOrder = {
+      id: `so_${quotation.id}`,
+      organizationId: quotation.organizationId,
+      salesOrderNumber,
+      customerId: quotation.customerId,
+      customerName: quotation.customerName,
+      customerPhone: quotation.customerPhone,
+      customerEmail: quotation.customerEmail,
+      customerGstin: quotation.customerGstin,
+      quotationId: quotation.id,
+      quotationNumber: quotation.quotationNumber,
+      quotationVersion: quotation.quotationVersion || quotation.version || 1,
+      opportunityId: quotation.opportunityId,
+      leadId: quotation.leadId,
+      siteSurveyId: lead?.siteSurveyId,
+      siteSurveySubmittedAt: lead?.siteSurveyChecklist?.completedAt,
+      idempotencyKey: options?.idempotencyKey || `so_${quotation.id}`,
+      items: quotation.items,
+      quantity: totalQty,
+      subtotal: quotation.subtotal,
+      totalDiscount: quotation.totalDiscount,
+      taxableAmount: quotation.taxableAmount,
+      totalTax: quotation.totalTax,
+      total: quotation.grandTotal,
+      deliveryAddress: quotation.customerAddress || 'Client Project Installation Site',
+      expectedDeliveryDate: expectedDelivery,
+      assignedSalespersonId: quotation.assignedSalespersonId,
+      assignedSalespersonName: quotation.assignedSalespersonName,
+      remarks: options?.remarks || `Final Sales Order created from Quotation #${quotation.quotationNumber}`,
+      status: 'CONFIRMED',
+      stockStatus: 'UNCHECKED',
+      createdAt: now,
+      updatedAt: now,
+      createdBy: user.uid,
+      createdByName: user.name,
+    };
+
+    this.createSalesOrder(salesOrder);
+    const updatedQuotation = this.updateQuotation(quotation.id, {
+      status: 'ACCEPTED',
+      salesOrderId: salesOrder.id,
+      updatedAt: now,
+    });
+    if (lead) {
+      this.updateLead(lead.id, {
+        salesOrderId: salesOrder.id,
+        workflowStage: 'FINAL_SO_CREATED',
+        status: 'WON',
+        updatedAt: now,
+      });
+    }
+    this.createNotification({
+      eventKey: `final_so_created_${salesOrder.id}`,
+      title: `Final Sales Order Created: ${salesOrder.salesOrderNumber}`,
+      message: `Sales Order ${salesOrder.salesOrderNumber} created for ${salesOrder.customerName}`,
+      type: 'FINAL_SALES_ORDER_CREATED',
+      actionUrl: `/sales-orders/${salesOrder.id}`,
+    });
+    return { quotation: updatedQuotation, salesOrder };
+  }
+
+  public acceptQuotationAndCreateSalesOrder(
+    _quotationId: string,
+    _user?: { uid: string; name: string; role?: string }
+  ): { quotation: Quotation; salesOrder: SalesOrder } {
+    throw new Error(
+      'acceptQuotationAndCreateSalesOrder is deprecated. Customer acceptance and Final Sales Order creation are separated: call recordCustomerAcceptance() followed by createFinalSalesOrder() from Telecalling/Admin.'
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1913,13 +1497,17 @@ class LocalTestStore {
     return this.db.products[idx];
   }
 
-  public recordStockInward(productId: string, quantity: number, _reference: string): Product {
+  public recordStockInward(productId: string, quantity: number, _reference: string, user?: { uid: string; name: string; role?: string }): Product {
     if (!this.db) throw new Error('Database not initialized');
+    if (user?.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot modify warehouse inventory quantities.');
+    }
     const idx = this.db.products.findIndex(p => p.id === productId || p.sku === productId);
     if (idx === -1) throw new Error(`Product ${productId} not found`);
-    const current = this.db.products[idx].currentStock || 0;
+    const current = this.db.products[idx].totalPhysicalStock ?? this.db.products[idx].currentStock ?? 0;
     const updatedStock = current + quantity;
     this.db.products[idx].currentStock = updatedStock;
+    this.db.products[idx].totalPhysicalStock = updatedStock;
     if (updatedStock > this.db.products[idx].minStock) {
       this.db.products[idx].status = 'ACTIVE';
     }
@@ -1930,19 +1518,285 @@ class LocalTestStore {
   // ---------------------------------------------------------------------------
   // SALES ORDERS, INVOICES & PAYMENTS METHODS
   // ---------------------------------------------------------------------------
+  public getLocations(): Location[] {
+    return [...(this.db?.locations || [])];
+  }
+
   public getSalesOrders(): SalesOrder[] {
     return [...(this.db?.salesOrders || [])];
+  }
+
+  public getSalesOrder(id: string): SalesOrder | null {
+    return this.db?.salesOrders.find(so => so.id === id || so.salesOrderNumber === id) || null;
+  }
+
+  public updateSalesOrder(id: string, updates: Partial<SalesOrder>, user?: { uid: string; name: string; role?: string }): SalesOrder {
+    if (!this.db) throw new Error('Database not initialized');
+    if (user?.role === 'SALES' && updates.status) {
+      throw new Error('Unauthorized: Sales representatives cannot confirm, complete, or cancel official Sales Orders.');
+    }
+    const idx = this.db.salesOrders.findIndex(so => so.id === id || so.salesOrderNumber === id);
+    if (idx === -1) throw new Error(`Sales order ${id} not found`);
+    this.db.salesOrders[idx] = {
+      ...this.db.salesOrders[idx],
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+    this.persist();
+    return this.db.salesOrders[idx];
+  }
+
+  public createSalesOrder(input: any): SalesOrder {
+    if (!this.db) throw new Error('Database not initialized');
+    const newOrder: SalesOrder = {
+      ...input,
+      id: input.id || `so_test_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      salesOrderNumber: input.salesOrderNumber || `SO-2026-${String(this.db.salesOrders.length + 1).padStart(4, '0')}`,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.db.salesOrders.unshift(newOrder);
+    this.persist();
+    return newOrder;
+  }
+
+  public reserveStockForSalesOrder(
+    input: { organizationId: string; salesOrderId: string; salesOrderNumber: string; locationId: string; items: Array<{ productId: string; productName?: string; quantity: number }> },
+    user?: { uid: string; name: string; role?: string }
+  ) {
+    if (!this.db) throw new Error('Database not initialized');
+    if (user?.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot reserve warehouse stock. Stock reservation is restricted to Inventory and Operations.');
+    }
+    const so = this.getSalesOrder(input.salesOrderId);
+    if (!so) throw new Error(`Sales order ${input.salesOrderNumber} not found`);
+
+    // Check shortages against products
+    const shortages: any[] = [];
+    for (const item of input.items) {
+      const prod = this.db.products.find(p => p.id === item.productId || p.sku === item.productId);
+      const available = (prod?.totalPhysicalStock ?? prod?.currentStock ?? 100) - (prod?.totalReservedStock ?? 0);
+      if (available < item.quantity) {
+        shortages.push({
+          productId: item.productId,
+          productName: item.productName || prod?.name || item.productId,
+          sku: prod?.sku || item.productId,
+          requiredQty: item.quantity,
+          availableQty: Math.max(0, available),
+          shortageQty: item.quantity - Math.max(0, available),
+          locationName: 'Main Central Warehouse',
+        });
+      }
+    }
+
+    if (shortages.length > 0) {
+      this.updateSalesOrder(input.salesOrderId, { stockStatus: 'SHORTAGE' });
+      const err: any = new Error(`Insufficient stock for ${shortages.length} item(s)`);
+      err.shortages = shortages;
+      err.name = 'ShortageError';
+      throw err;
+    }
+
+    // Atomically reserve stock
+    for (const item of input.items) {
+      const prodIdx = this.db.products.findIndex(p => p.id === item.productId || p.sku === item.productId);
+      if (prodIdx !== -1) {
+        this.db.products[prodIdx].totalReservedStock = (this.db.products[prodIdx].totalReservedStock || 0) + item.quantity;
+      }
+    }
+
+    this.updateSalesOrder(input.salesOrderId, { stockStatus: 'RESERVED' });
+    this.persist();
+    return { reservations: [], salesOrderStatus: so.status };
+  }
+
+  public releaseStockReservation(salesOrderId: string, user?: { uid: string; name: string; role?: string }) {
+    if (!this.db) throw new Error('Database not initialized');
+    if (user?.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot release warehouse stock. Stock operations are restricted to Inventory and Operations.');
+    }
+    const so = this.getSalesOrder(salesOrderId);
+    if (!so) throw new Error(`Sales order ${salesOrderId} not found`);
+
+    if (so.stockStatus === 'RESERVED' && so.items) {
+      for (const item of so.items) {
+        if (item.productId) {
+          const prodIdx = this.db.products.findIndex(p => p.id === item.productId || p.sku === item.productId);
+          if (prodIdx !== -1) {
+            this.db.products[prodIdx].totalReservedStock = Math.max(
+              0,
+              (this.db.products[prodIdx].totalReservedStock || 0) - item.quantity
+            );
+          }
+        }
+      }
+    }
+
+    this.updateSalesOrder(salesOrderId, { stockStatus: 'UNCHECKED' });
+    this.persist();
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // DISPATCH & LOGISTICS METHODS
+  // ---------------------------------------------------------------------------
+  public getDispatches(): Dispatch[] {
+    return [...(this.db?.dispatches || [])];
+  }
+
+  public getDispatch(id: string): Dispatch | null {
+    return this.db?.dispatches.find(d => d.id === id || d.dispatchNumber === id) || null;
+  }
+
+  public createDispatch(input: any, user: { uid: string; name: string; role?: string }): Dispatch {
+    if (!this.db) throw new Error('Database not initialized');
+    if (user?.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot create dispatches. Dispatch execution is restricted to Logistics and Operations.');
+    }
+    const so = this.getSalesOrder(input.salesOrderId);
+    if (!so) throw new Error('Sales order not found');
+
+    const year = new Date().getFullYear();
+    const count = (this.db.dispatches?.length || 0) + 1;
+    const dispatchNumber = `DSP-${year}-${String(count).padStart(4, '0')}`;
+    const now = new Date().toISOString();
+
+    const dispatchItems = (input.items || []).map((it: any) => {
+      const soItem = so.items?.find((i: any) => i.productId === it.productId);
+      return {
+        productId: it.productId,
+        productName: soItem?.productName || 'Solar Equipment',
+        sku: soItem?.sku || '',
+        orderedQuantity: soItem?.quantity || it.dispatchQuantity,
+        dispatchQuantity: it.dispatchQuantity,
+        scannedSerials: it.scannedSerials || [],
+      };
+    });
+
+    const totalQty = dispatchItems.reduce((sum: number, it: any) => sum + (it.dispatchQuantity || 0), 0);
+
+    const newDispatch: Dispatch = {
+      id: `dsp_test_${Date.now()}`,
+      organizationId: input.organizationId || so.organizationId,
+      dispatchNumber,
+      salesOrderId: so.id,
+      salesOrderNumber: so.salesOrderNumber,
+      customerId: so.customerId,
+      customerName: so.customerName,
+      customerPhone: so.customerPhone,
+      customerAddress: so.deliveryAddress,
+      locationId: input.locationId,
+      locationName: this.db.locations.find(l => l.id === input.locationId)?.name || 'Main Warehouse',
+      dispatchDate: input.dispatchDate || now.split('T')[0],
+      transportDetails: input.transportDetails,
+      trackingNumber: input.trackingNumber,
+      items: dispatchItems,
+      totalQuantity: totalQty,
+      remarks: input.remarks,
+      status: 'PREPARED',
+      createdAt: now,
+      updatedAt: now,
+      createdBy: user.uid,
+      createdByName: user.name,
+    };
+
+    this.db.dispatches.unshift(newDispatch);
+    this.persist();
+    return newDispatch;
+  }
+
+  public confirmDispatch(dispatchId: string, user?: { uid: string; name: string; role?: string }): Dispatch {
+    if (!this.db) throw new Error('Database not initialized');
+    if (user?.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot confirm dispatches. Dispatch execution is restricted to Logistics and Operations.');
+    }
+    const dsp = this.getDispatch(dispatchId);
+    if (!dsp) throw new Error('Dispatch not found');
+    if (dsp.status === 'DISPATCHED' || dsp.status === 'DELIVERED') {
+      return dsp;
+    }
+
+    const so = this.getSalesOrder(dsp.salesOrderId);
+    if (so && so.stockStatus !== 'RESERVED' && so.stockStatus !== 'FULFILLED') {
+      throw new Error('Cannot confirm dispatch: Stock must be reserved before outward vehicle staging.');
+    }
+
+    const now = new Date().toISOString();
+
+    // Deduct physical stock and release reservation
+    for (const item of dsp.items) {
+      const prodIdx = this.db.products.findIndex(p => p.id === item.productId || p.sku === item.productId);
+      if (prodIdx !== -1) {
+        const prod = this.db.products[prodIdx];
+        prod.totalPhysicalStock = Math.max(0, (prod.totalPhysicalStock || prod.currentStock || 0) - item.dispatchQuantity);
+        prod.totalReservedStock = Math.max(0, (prod.totalReservedStock || 0) - item.dispatchQuantity);
+      }
+    }
+
+    // Update dispatch status
+    const dspIdx = this.db.dispatches.findIndex(d => d.id === dispatchId || d.dispatchNumber === dispatchId);
+    this.db.dispatches[dspIdx] = {
+      ...this.db.dispatches[dspIdx],
+      status: 'DISPATCHED',
+      updatedAt: now,
+    };
+
+    // Update sales order fulfillment status
+    if (so) {
+      this.updateSalesOrder(so.id, {
+        status: 'DISPATCHED',
+        stockStatus: 'FULFILLED',
+      });
+    }
+
+    this.persist();
+    return this.db.dispatches[dspIdx];
+  }
+
+  public markDelivered(dispatchId: string, _user: { uid: string; name: string }): Dispatch {
+    if (!this.db) throw new Error('Database not initialized');
+    const dspIdx = this.db.dispatches.findIndex(d => d.id === dispatchId || d.dispatchNumber === dispatchId);
+    if (dspIdx === -1) throw new Error('Dispatch not found');
+
+    const now = new Date().toISOString();
+    this.db.dispatches[dspIdx] = {
+      ...this.db.dispatches[dspIdx],
+      status: 'DELIVERED',
+      deliveredAt: now,
+      updatedAt: now,
+    };
+    this.persist();
+    return this.db.dispatches[dspIdx];
+  }
+
+  public cancelDispatch(dispatchId: string, reason: string, _user: { uid: string; name: string }): Dispatch {
+    if (!this.db) throw new Error('Database not initialized');
+    const dspIdx = this.db.dispatches.findIndex(d => d.id === dispatchId || d.dispatchNumber === dispatchId);
+    if (dspIdx === -1) throw new Error('Dispatch not found');
+
+    const now = new Date().toISOString();
+    this.db.dispatches[dspIdx] = {
+      ...this.db.dispatches[dspIdx],
+      status: 'CANCELLED',
+      remarks: reason,
+      updatedAt: now,
+    };
+    this.persist();
+    return this.db.dispatches[dspIdx];
   }
 
   public getInvoices(): Invoice[] {
     return [...(this.db?.invoices || [])];
   }
 
-  public createInvoice(input: any): Invoice {
+  public createInvoice(input: any, user?: { uid: string; name: string; role?: string }): Invoice {
+    if (user?.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot create tax invoices.');
+    }
     const newInv: Invoice = {
       ...input,
-      id: `inv_test_${Date.now()}`,
-      invoiceNumber: `INV-2026-TEST${String((this.db?.invoices.length || 0) + 1).padStart(2, '0')}`,
+      id: `inv_${Date.now()}`,
+      invoiceNumber: `INV-2026-${String((this.db?.invoices.length || 0) + 1).padStart(4, '0')}`,
       paidAmount: 0,
       outstandingAmount: input.grandTotal || 0,
       paymentStatus: 'UNPAID',
@@ -1959,11 +1813,14 @@ class LocalTestStore {
     return [...(this.db?.payments || [])];
   }
 
-  public recordPayment(input: any): PaymentReceipt {
+  public recordPayment(input: any, user?: { uid: string; name: string; role?: string }): PaymentReceipt {
+    if (user?.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot record payment receipts.');
+    }
     const newPay: PaymentReceipt = {
       ...input,
-      id: `pay_test_${Date.now()}`,
-      receiptNumber: `RCT-2026-TEST${String((this.db?.payments.length || 0) + 1).padStart(2, '0')}`,
+      id: `pay_${Date.now()}`,
+      receiptNumber: `RCT-2026-${String((this.db?.payments.length || 0) + 1).padStart(4, '0')}`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -2001,11 +1858,17 @@ class LocalTestStore {
   }
 
   public createNotification(input: Partial<AppNotification>): AppNotification {
+    if (input.eventKey && this.db?.notifications) {
+      const existing = this.db.notifications.find(n => n.eventKey === input.eventKey);
+      if (existing) return existing;
+    }
     const newNotif: AppNotification = {
-      id: `notif_test_${Date.now()}`,
+      id: input.eventKey ? `notif_${input.eventKey}` : `notif_test_${Date.now()}`,
       organizationId: input.organizationId || 'org_videep_local_test',
       userId: input.userId || 'admin_user_01',
       recipientUserId: input.recipientUserId || input.userId || 'admin_user_01',
+      recipientRole: input.recipientRole,
+      eventKey: input.eventKey,
       title: input.title || 'System Notification',
       message: input.message || '',
       type: input.type || 'INFO',
@@ -2021,11 +1884,15 @@ class LocalTestStore {
   }
 
   public markNotificationRead(id: string) {
+    this.setNotificationReadStatus(id, true);
+  }
+
+  public setNotificationReadStatus(id: string, isRead: boolean) {
     if (!this.db) return;
     const n = this.db.notifications.find(item => item.id === id);
     if (n) {
-      n.read = true;
-      n.isRead = true;
+      n.read = isRead;
+      n.isRead = isRead;
       this.persist();
     }
   }
@@ -2034,6 +1901,166 @@ class LocalTestStore {
     if (!this.db) return;
     this.db.notifications.forEach(n => { n.read = true; n.isRead = true; });
     this.persist();
+  }
+
+  // ---------------------------------------------------------------------------
+  // DEAL CLOSURE & RECONCILIATION
+  // ---------------------------------------------------------------------------
+  public evaluateDealClosure(salesOrderId: string): {
+    isEligible: boolean;
+    reason?: string;
+    salesOrder: SalesOrder | null;
+    invoices: Invoice[];
+    isFulfilled: boolean;
+    isSettled: boolean;
+  } {
+    if (!this.db) throw new Error('Database not initialized');
+    const so = this.getSalesOrder(salesOrderId);
+    if (!so) {
+      return {
+        isEligible: false,
+        reason: `Sales Order ${salesOrderId} not found.`,
+        salesOrder: null,
+        invoices: [],
+        isFulfilled: false,
+        isSettled: false,
+      };
+    }
+
+    const invoices = this.getInvoices().filter(i => {
+      if (i.salesOrderId) return i.salesOrderId === so.id;
+      return i.salesOrderNumber === so.salesOrderNumber;
+    }).filter(i => i.status !== 'CANCELLED');
+    const isFulfilled = so.status === 'DISPATCHED' || so.status === 'COMPLETED' || so.stockStatus === 'FULFILLED';
+    const isSettled = invoices.length > 0 && invoices.every(i => {
+      const outstanding = i.outstandingAmount ?? ((i.grandTotal || 0) - (i.paidAmount || 0));
+      return outstanding <= 0 || i.paymentStatus === 'PAID';
+    });
+
+    if (!isFulfilled && !isSettled) {
+      return {
+        isEligible: false,
+        reason: 'Order has not been fulfilled and invoices are not fully settled.',
+        salesOrder: so,
+        invoices,
+        isFulfilled,
+        isSettled,
+      };
+    }
+
+    if (!isFulfilled) {
+      return {
+        isEligible: false,
+        reason: 'Sales order items must be reserved, dispatched, and fulfilled before closing deal.',
+        salesOrder: so,
+        invoices,
+        isFulfilled,
+        isSettled,
+      };
+    }
+
+    if (!isSettled) {
+      return {
+        isEligible: false,
+        reason: 'All issued customer invoices must be fully settled and reconciled before closing deal.',
+        salesOrder: so,
+        invoices,
+        isFulfilled,
+        isSettled,
+      };
+    }
+
+    return {
+      isEligible: true,
+      salesOrder: so,
+      invoices,
+      isFulfilled: true,
+      isSettled: true,
+    };
+  }
+
+  public closeDeal(input: {
+    salesOrderId: string;
+    organizationId: string;
+    user: { uid: string; name: string; role?: string };
+    isCancellation?: boolean;
+    cancellationReason?: string;
+  }): { salesOrder: SalesOrder; lead?: Lead; auditLog: AuditLog } {
+    if (!this.db) throw new Error('Database not initialized');
+    if (input.user.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot close or cancel official deals. Deal closure requires Admin or Management authorization.');
+    }
+    const so = this.getSalesOrder(input.salesOrderId);
+    if (!so) throw new Error(`Sales Order ${input.salesOrderId} not found`);
+
+    const now = new Date().toISOString();
+    let updatedSo: SalesOrder;
+    let updatedLead: Lead | undefined;
+
+    if (input.isCancellation) {
+      if (!input.cancellationReason) {
+        throw new Error('A structured cancellation reason is required to cancel a deal.');
+      }
+      if (so.stockStatus === 'RESERVED') {
+        this.releaseStockReservation(so.id, input.user);
+      }
+      updatedSo = this.updateSalesOrder(so.id, {
+        status: 'CANCELLED',
+        remarks: `Deal cancelled: ${input.cancellationReason}`,
+        updatedAt: now,
+      });
+
+      if (so.leadId) {
+        const lead = this.getLead(so.leadId);
+        if (lead) {
+          updatedLead = this.updateLead(lead.id, {
+            status: 'CLOSED',
+            lostReason: input.cancellationReason,
+            updatedAt: now,
+          });
+        }
+      }
+    } else {
+      const evalResult = this.evaluateDealClosure(input.salesOrderId);
+      if (!evalResult.isEligible) {
+        throw new Error(`Cannot close deal: ${evalResult.reason}`);
+      }
+
+      updatedSo = this.updateSalesOrder(so.id, {
+        status: 'COMPLETED',
+        remarks: 'Deal closed and reconciled. Fulfillment completed and invoices settled.',
+        updatedAt: now,
+      });
+
+      if (so.leadId) {
+        const lead = this.getLead(so.leadId);
+        if (lead) {
+          updatedLead = this.updateLead(lead.id, {
+            status: 'CLOSED',
+            updatedAt: now,
+          });
+        }
+      }
+    }
+
+    const auditRecord: AuditLog = {
+      id: `local_audit_${Date.now()}_deal`,
+      organizationId: input.organizationId,
+      userId: input.user.uid,
+      userName: input.user.name,
+      userRole: input.user.role || 'ADMIN',
+      module: 'SALES',
+      action: input.isCancellation ? 'DEAL_CANCELLED' : 'DEAL_CLOSED',
+      recordId: so.id,
+      recordNumber: so.salesOrderNumber,
+      timestamp: now,
+      details: input.isCancellation
+        ? `Deal cancelled for SO ${so.salesOrderNumber}. Reason: ${input.cancellationReason}`
+        : `Deal closed and reconciled for SO ${so.salesOrderNumber}. All goods fulfilled and accounts settled.`,
+    };
+    this.logAudit(auditRecord);
+
+    return { salesOrder: updatedSo, lead: updatedLead, auditLog: auditRecord };
   }
 
   // ---------------------------------------------------------------------------
@@ -2051,12 +2078,313 @@ class LocalTestStore {
     return [...(this.db?.auditLogs || [])];
   }
 
+  public getCustomers(): Customer[] {
+    return [...(this.db?.customers || [])];
+  }
+
   public getOpportunities(): Opportunity[] {
     return [...(this.db?.opportunities || [])];
   }
 
   public getStockMovements(): StockMovement[] {
     return [...(this.db?.stockMovements || [])];
+  }
+
+  // ---------------------------------------------------------------------------
+  // USER MANAGEMENT & IAM METHODS
+  // ---------------------------------------------------------------------------
+  public getUsers(orgId?: string): UserProfile[] {
+    if (!this.db) this.init();
+    if (!this.db!.users || this.db!.users.length === 0) {
+      this.db!.users = getInitialSyntheticUsers();
+      this.persist();
+    }
+    if (orgId) {
+      return this.db!.users.filter(
+        (u) =>
+          !u.organizationId ||
+          u.organizationId === orgId ||
+          u.organizationId === 'org_videep_local_test' ||
+          u.organizationId === 'org_videep_solar_main' ||
+          u.email?.toLowerCase() === 'sreeduvaraka2003@gmail.com' ||
+          u.uid === 'hnW1ylXHU7WX1aPtXgAg2SjWeuF3' ||
+          u.email?.toLowerCase() === 'vinothkumarthangavel05@gmail.com'
+      );
+    }
+    return [...(this.db?.users || [])];
+  }
+
+  public createUser(user: Omit<UserProfile, 'createdAt' | 'updatedAt'>): UserProfile {
+    if (!this.db) this.init();
+    if (!this.db!.users) this.db!.users = [];
+
+    const now = new Date().toISOString();
+    const emailLower = (user.email || '').toLowerCase();
+    let regexRule = user.regexRule;
+    let levelName = user.levelName;
+    if (!regexRule) {
+      if (/admin/i.test(emailLower)) {
+        regexRule = '/admin/';
+        levelName = 'Administrator Level';
+      } else if (/technical/i.test(emailLower)) {
+        regexRule = '/technical/';
+        levelName = 'Technical Level';
+      } else if (/operation/i.test(emailLower)) {
+        regexRule = '/operation/';
+        levelName = 'Sales Level (Operations)';
+      } else {
+        regexRule = 'manual';
+        levelName = `${user.role} Level (Default)`;
+      }
+    }
+
+    const newUser: UserProfile = {
+      ...user,
+      regexRule,
+      levelName,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.db!.users.push(newUser);
+    this.persist();
+
+    this.logAudit({
+      id: `local_audit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      organizationId: user.organizationId || 'org_videep_local_test',
+      userId: 'user_admin',
+      userName: 'Administrator',
+      userRole: 'ADMIN',
+      module: 'USERS',
+      action: 'USER_PROVISIONED',
+      recordId: newUser.uid,
+      recordNumber: newUser.email,
+      details: `Provisioned user account for ${newUser.name} (${newUser.email}) with role ${newUser.role}`,
+      timestamp: now,
+      newData: newUser,
+    });
+
+    return newUser;
+  }
+
+  public updateUser(uid: string, updates: Partial<UserProfile>): UserProfile {
+    if (!this.db) this.init();
+    if (!this.db!.users || this.db!.users.length === 0) {
+      this.db!.users = getInitialSyntheticUsers();
+    }
+
+    const idx = this.db!.users.findIndex(u => u.uid === uid || u.id === uid);
+    if (idx === -1) {
+      throw new Error(`User with UID ${uid} not found in local store.`);
+    }
+
+    const existing = this.db!.users[idx];
+    const now = new Date().toISOString();
+    const updated: UserProfile = {
+      ...existing,
+      ...updates,
+      updatedAt: now,
+    };
+
+    this.db!.users[idx] = updated;
+    this.persist();
+
+    let actionDesc = 'USER_UPDATED';
+    let detailsDesc = `Updated user ${updated.name}`;
+    if (updates.role && updates.role !== existing.role) {
+      actionDesc = 'USER_ROLE_UPDATED';
+      detailsDesc = `Changed role of ${updated.name} from ${existing.role} to ${updates.role}`;
+    } else if (updates.active !== undefined && updates.active !== existing.active) {
+      actionDesc = 'USER_STATUS_TOGGLED';
+      detailsDesc = `${updates.active ? 'Activated' : 'Deactivated'} user account ${updated.name}`;
+    }
+
+    this.logAudit({
+      id: `local_audit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      organizationId: updated.organizationId || 'org_videep_local_test',
+      userId: 'user_admin',
+      userName: 'Administrator',
+      userRole: 'ADMIN',
+      module: 'USERS',
+      action: actionDesc,
+      recordId: updated.uid,
+      recordNumber: updated.email,
+      details: detailsDesc,
+      timestamp: now,
+      previousData: existing,
+      newData: updated,
+    });
+
+    return updated;
+  }
+
+  public syncPreconfiguredStaff(orgId?: string): UserProfile[] {
+    if (!this.db) this.init();
+    const standardUsers = getInitialSyntheticUsers();
+    const existingUids = new Set((this.db!.users || []).map(u => u.uid));
+
+    for (const stdUser of standardUsers) {
+      if (!existingUids.has(stdUser.uid)) {
+        this.db!.users.push({
+          ...stdUser,
+          organizationId: orgId || stdUser.organizationId,
+        });
+      }
+    }
+
+    this.persist();
+
+    this.logAudit({
+      id: `local_audit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      organizationId: orgId || 'org_videep_local_test',
+      userId: 'user_admin',
+      userName: 'Administrator',
+      userRole: 'ADMIN',
+      module: 'USERS',
+      action: 'SYNC_STAFF',
+      recordId: 'org_users_sync',
+      recordNumber: 'ALL_STAFF',
+      details: `Synchronized pre-configured staff directory (${this.db!.users.length} active personnel)`,
+      timestamp: new Date().toISOString(),
+    });
+
+    return [...this.db!.users];
+  }
+
+  // ---------------------------------------------------------------------------
+  // ROLE & PERMISSION MATRIX METHODS
+  // ---------------------------------------------------------------------------
+  public getRoles(orgId?: string): RoleDefinition[] {
+    if (!this.db) this.init();
+    if (!this.db!.roles || this.db!.roles.length === 0) {
+      this.db!.roles = getInitialSyntheticRoles(orgId);
+      this.persist();
+    }
+    return [...(this.db?.roles || [])];
+  }
+
+  public updateRolePermissions(
+    roleId: string,
+    orgId: string,
+    roleName: SystemRole,
+    permissions: PermissionKey[]
+  ): RoleDefinition {
+    if (!this.db) this.init();
+    if (!this.db!.roles || this.db!.roles.length === 0) {
+      this.db!.roles = getInitialSyntheticRoles(orgId);
+    }
+
+    const idx = this.db!.roles.findIndex(r => r.id === roleId || r.name === roleName);
+    const now = new Date().toISOString();
+    let updatedRole: RoleDefinition;
+
+    if (idx !== -1) {
+      updatedRole = {
+        ...this.db!.roles[idx],
+        permissions: [...permissions],
+        updatedAt: now,
+      };
+      this.db!.roles[idx] = updatedRole;
+    } else {
+      updatedRole = {
+        id: roleId,
+        organizationId: orgId,
+        name: roleName,
+        description: `${roleName} Role for Videep Solar Systems`,
+        isSystemRole: true,
+        permissions: [...permissions],
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.db!.roles.push(updatedRole);
+    }
+
+    this.persist();
+
+    this.logAudit({
+      id: `local_audit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      organizationId: orgId,
+      userId: 'user_admin',
+      userName: 'Administrator',
+      userRole: 'ADMIN',
+      module: 'SETTINGS',
+      action: 'ROLE_PERMISSIONS_UPDATED',
+      recordId: roleId,
+      recordNumber: roleName,
+      details: `Updated permission matrix for role ${roleName} (${permissions.length} active permissions)`,
+      timestamp: now,
+      newData: { roleName, activePermissions: permissions.length },
+    });
+
+    return updatedRole;
+  }
+
+  public resetRolePermissionsToDefault(orgId?: string): RoleDefinition[] {
+    if (!this.db) this.init();
+    this.db!.roles = getInitialSyntheticRoles(orgId);
+    this.persist();
+
+    this.logAudit({
+      id: `local_audit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      organizationId: orgId || 'org_videep_local_test',
+      userId: 'user_admin',
+      userName: 'Administrator',
+      userRole: 'ADMIN',
+      module: 'SETTINGS',
+      action: 'ROLE_PERMISSIONS_RESET',
+      recordId: 'all_roles',
+      recordNumber: 'RESET_DEFAULTS',
+      details: 'Reset all enterprise roles to factory baseline permission matrix',
+      timestamp: new Date().toISOString(),
+    });
+
+    return [...this.db!.roles];
+  }
+
+  // ---------------------------------------------------------------------------
+  // SYSTEM & ORGANIZATION SETTINGS METHODS
+  // ---------------------------------------------------------------------------
+  public getOrganization(_orgId?: string): Organization {
+    if (!this.db) this.init();
+    if (!this.db!.organization) {
+      this.db!.organization = getInitialSyntheticOrganization();
+      this.persist();
+    }
+    return { ...this.db!.organization };
+  }
+
+  public updateOrganization(orgId: string, updates: Partial<Organization>): Organization {
+    if (!this.db) this.init();
+    if (!this.db!.organization) {
+      this.db!.organization = getInitialSyntheticOrganization();
+    }
+
+    const now = new Date().toISOString();
+    const updated: Organization = {
+      ...this.db!.organization,
+      ...updates,
+      updatedAt: now,
+    };
+
+    this.db!.organization = updated;
+    this.persist();
+
+    this.logAudit({
+      id: `local_audit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      organizationId: orgId,
+      userId: 'user_admin',
+      userName: 'Administrator',
+      userRole: 'ADMIN',
+      module: 'SETTINGS',
+      action: 'ORGANIZATION_SETTINGS_UPDATED',
+      recordId: orgId,
+      recordNumber: updated.gstin || updated.legalName,
+      details: `Updated company identity and organization parameters for ${updated.name}`,
+      timestamp: now,
+      newData: updates,
+    });
+
+    return { ...updated };
   }
 
   // ---------------------------------------------------------------------------

@@ -1,6 +1,5 @@
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
+// In Electron sandboxed renderer, preload scripts are evaluated in CommonJS scope
+// contextBridge and ipcRenderer are exposed by Electron's sandbox module loader
 const { contextBridge, ipcRenderer } = require('electron');
 
 export interface ElectronAPI {
@@ -15,6 +14,9 @@ export interface ElectronAPI {
   maximizeWindow: () => Promise<void>;
   closeWindow: () => Promise<void>;
   showSavePdfDialog: (defaultFilename: string) => Promise<string | null>;
+  checkForUpdates?: () => Promise<any>;
+  quitAndInstall?: () => Promise<void>;
+  onUpdateStatus?: (callback: (data: any) => void) => () => void;
 }
 
 const api: ElectronAPI = {
@@ -24,6 +26,15 @@ const api: ElectronAPI = {
   maximizeWindow: () => ipcRenderer.invoke('window:maximize'),
   closeWindow: () => ipcRenderer.invoke('window:close'),
   showSavePdfDialog: (defaultFilename: string) => ipcRenderer.invoke('dialog:show-save-pdf', defaultFilename),
+  checkForUpdates: () => ipcRenderer.invoke('app:check-for-updates'),
+  quitAndInstall: () => ipcRenderer.invoke('app:quit-and-install'),
+  onUpdateStatus: (callback: (data: any) => void) => {
+    const subscription = (_event: any, data: any) => callback(data);
+    ipcRenderer.on('updater:status', subscription);
+    return () => {
+      ipcRenderer.removeListener('updater:status', subscription);
+    };
+  },
 };
 
 // Safe Context Bridge exposure

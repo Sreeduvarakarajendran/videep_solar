@@ -99,21 +99,21 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-950/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 bg-navy-900 border-b border-border flex items-center justify-between">
+        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-400">
+            <div className="p-2 rounded-lg bg-purple-50 border border-purple-200 text-purple-600">
               <Clock className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-foreground">Schedule Follow-up</h2>
-              <p className="text-[11px] text-muted-foreground">
-                For Lead: <span className="text-solar-400 font-semibold">{lead.leadNumber}</span> ({lead.contactPerson})
+              <h2 className="text-sm font-bold text-slate-900">Schedule Follow-up</h2>
+              <p className="text-[11px] text-slate-500">
+                For Lead: <span className="text-amber-600 font-semibold">{lead.leadNumber}</span> ({lead.contactPerson})
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-secondary/60 transition-colors"
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -206,19 +206,19 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
           </div>
 
           {/* Actions */}
-          <div className="pt-3 border-t border-border flex items-center justify-end gap-3">
+          <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-1.5 rounded-md bg-secondary text-xs font-semibold text-foreground hover:bg-secondary/80 transition-colors"
+              className="px-4 py-1.5 rounded-md bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex items-center gap-2 px-4 py-1.5 rounded-md bg-solar-500 hover:bg-solar-400 text-navy-950 font-bold text-xs shadow-md shadow-solar-500/20 transition-all disabled:opacity-50"
+              className="flex items-center gap-2 px-4 py-1.5 rounded-md bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition-all disabled:opacity-50 cursor-pointer"
             >
               {isSubmitting ? (
                 <>

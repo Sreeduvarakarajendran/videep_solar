@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { authService } from '@/services/authService';
+import { useAuthStore } from '@/stores/useAuthStore';
 import logoImg from '@/assets/logo.png';
 import { Lock, Mail, AlertCircle, ArrowRight, ShieldCheck, Loader2 } from 'lucide-react';
 
@@ -8,12 +9,15 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [localErrorMsg, setErrorMsg] = useState<string | null>(null);
+  const authError = useAuthStore((s) => s.error);
+  const errorMsg = localErrorMsg || authError;
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    useAuthStore.getState().setError(null);
     setLoading(true);
 
     try {
@@ -85,7 +89,7 @@ export const LoginPage: React.FC = () => {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@videepsolar.com"
+                  placeholder="you@company.com"
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-navy-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-solar-500 focus:border-transparent focus:bg-white transition-all"
                 />
               </div>
@@ -134,6 +138,7 @@ export const LoginPage: React.FC = () => {
               )}
             </button>
           </form>
+
 
           {/* Footer Tenant Info */}
           <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-center gap-2 text-xs text-slate-500">

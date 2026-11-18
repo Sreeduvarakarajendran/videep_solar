@@ -37,7 +37,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [unit, setUnit] = useState<ProductUnit>('NOS');
   const [purchasePrice, setPurchasePrice] = useState<string>('0');
   const [sellingPrice, setSellingPrice] = useState<string>('0');
-  const [taxRate, setTaxRate] = useState<string>('12');
+  const [taxRate, setTaxRate] = useState<string>('18');
   const [minStock, setMinStock] = useState<string>('5');
   const [reorderLevel, setReorderLevel] = useState<string>('10');
   const [active, setActive] = useState<boolean>(true);
@@ -62,7 +62,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setUnit(productToEdit.unit || 'NOS');
       setPurchasePrice(String(productToEdit.purchasePrice || 0));
       setSellingPrice(String(productToEdit.sellingPrice || 0));
-      setTaxRate(String(productToEdit.taxRate || 12));
+      setTaxRate(String(productToEdit.taxRate || 18));
       setMinStock(String(productToEdit.minStock || 5));
       setReorderLevel(String(productToEdit.reorderLevel || 10));
       setActive(productToEdit.active !== false);
@@ -182,23 +182,23 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-border bg-secondary/30">
+        <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-lg bg-solar-500/10 border border-solar-500/30 flex items-center justify-center text-solar-500">
+            <div className="h-9 w-9 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
               <Package className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-foreground">
+              <h2 className="text-base font-bold text-slate-900">
                 {productToEdit ? `Edit Product: ${productToEdit.name}` : 'Create New Inventory Product'}
               </h2>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-slate-500">
                 Manage solar PV modules, inverters, structures, balance of system and accessories.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+            className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -426,18 +426,18 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-4 border-t border-border">
+          <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-200">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-secondary text-muted-foreground hover:text-foreground font-medium text-xs transition-colors"
+              className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold text-xs shadow-2xs transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="px-5 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 hover:from-amber-400 hover:to-amber-500 transition-all flex items-center gap-1.5 disabled:opacity-50"
+              className="px-5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
             >
               {loading ? (
                 <span>Saving Product...</span>

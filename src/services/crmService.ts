@@ -7,14 +7,26 @@ import {
   updateDoc, 
   query, 
   where, 
-  runTransaction
+  runTransaction,
+  deleteDoc,
+  onSnapshot,
+  Unsubscribe
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { notificationService } from './notificationService';
 import { auditService } from './auditService';
+import { localTestStore } from './localTestStore';
+import { geocodingService } from './geocodingService';
+import { sanitizeLeadNumber, sanitizeText } from '../lib/sanitizer';
 import type { 
   Lead, 
   LeadStatus, 
+  LeadWorkflowStage,
+  TelecallingCallStatus,
+  TelecallingDetails,
+  SalesPersonGps,
+  GeoLocationRecord,
+  AssignmentHistoryEntry,
   LeadTemperature, 
   LeadPriority, 
   FollowUp, 
@@ -27,8 +39,79 @@ import type {
   SalesOrderFormStatus,
   SiteSurveyChecklistData,
   SiteSurveyFormStatus,
-  LeadTransferRecord
+  LeadTransferRecord,
+  Quotation,
+  SalesOrder,
+  Invoice,
+  AuditLog
 } from '../types';
+
+export const ALLOWED_SYSTEM_TYPES = [
+  'Off-Grid (Battery Only)',
+  'Solar Heater',
+  'Solar Street Light',
+  'Heat Pump',
+  'On-Grid (Net Meter)',
+  'Hybrid (Battery + Grid)',
+] as const;
+
+export function normalizeSystemType(raw?: string): string {
+  const clean = (raw || '').trim();
+  if (!clean) return '';
+  const upper = clean.toUpperCase();
+  if (upper === 'ON_GRID' || upper === 'ON-GRID' || upper === 'ON GRID') return 'On-Grid (Net Meter)';
+  if (upper === 'OFF_GRID' || upper === 'OFF-GRID' || upper === 'OFF GRID') return 'Off-Grid (Battery Only)';
+  if (upper === 'HYBRID') return 'Hybrid (Battery + Grid)';
+  const exact = ALLOWED_SYSTEM_TYPES.find(t => t.toLowerCase() === clean.toLowerCase());
+  return exact || clean;
+}
+
+export function validateMandatoryLeadFields(input: {
+  contactPerson?: string;
+  phone?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  systemType?: string;
+  technicalConfig?: Lead['technicalConfig'];
+  discomDetails?: Lead['discomDetails'];
+}): { valid: boolean; errors: string[]; normalizedSystemType: string } {
+  const errors: string[] = [];
+
+  if (!input.contactPerson?.trim()) {
+    errors.push('Contact person name is required.');
+  }
+  if (!input.phone?.trim()) {
+    errors.push('Primary phone number is required.');
+  }
+
+  const normalizedSys = normalizeSystemType(input.systemType || (input.technicalConfig?.systemType as string));
+  if (!normalizedSys) {
+    errors.push('System Type is mandatory.');
+  } else if (!ALLOWED_SYSTEM_TYPES.some(t => t.toLowerCase() === normalizedSys.toLowerCase())) {
+    errors.push(`Invalid System Type "${normalizedSys}". Allowed types: ${ALLOWED_SYSTEM_TYPES.join(', ')}.`);
+  }
+
+  const hasCity = Boolean(input.city?.trim());
+  const hasState = Boolean(input.state?.trim());
+  if (!hasCity) {
+    errors.push('Location City is mandatory.');
+  }
+  if (!hasState) {
+    errors.push('Location State is mandatory.');
+  }
+
+  const discomName = input.discomDetails?.discomName?.trim();
+  if (!discomName) {
+    errors.push('DISCOM name is mandatory.');
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    normalizedSystemType: normalizedSys,
+  };
+}
 
 export const PERMITTED_LEAD_TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
   NEW: ['ASSIGNED', 'CONTACTED', 'LOST', 'CLOSED'],
@@ -65,14 +148,47 @@ export interface CreateLeadInput {
   estimatedValue: number;
   assignedTo?: string;
   assignedToName?: string;
+  assignedToEmail?: string;
   temperature: LeadTemperature;
   priority: LeadPriority;
   status?: LeadStatus;
+  workflowStage?: LeadWorkflowStage;
+  systemType?: string;
   remarks?: string;
+  salesOrderForm?: SalesOrderFormData;
+  salesOrderFormStatus?: SalesOrderFormStatus;
+  serviceDetailsPdf?: Lead['serviceDetailsPdf'];
   discomDetails?: Lead['discomDetails'];
   technicalConfig?: Lead['technicalConfig'];
   surveyDetails?: Lead['surveyDetails'];
   regulatoryConfig?: Lead['regulatoryConfig'];
+}
+
+export interface ExternalLeadPayload {
+  organizationId: string;
+  sourceName?: string;
+  externalId?: string;
+  contactPerson?: string;
+  name?: string;
+  companyName?: string;
+  phone?: string;
+  mobile?: string;
+  altPhone?: string;
+  email?: string;
+  address?: string;
+  city?: string;
+  district?: string;
+  state?: string;
+  pincode?: string;
+  systemType?: string;
+  discomName?: string;
+  discomConsumerNumber?: string;
+  sanctionedLoadKw?: number;
+  proposedCapacityKw?: number;
+  estimatedValue?: number;
+  productInterest?: string;
+  requirement?: string;
+  remarks?: string;
 }
 
 export interface CreateFollowUpInput {
@@ -145,18 +261,92 @@ export const crmService = {
   // =========================================================================
 
   /**
-   * Create a new Lead with real Firestore persistence & activity timeline logging
+   * Create a new Lead with strict mandatory validation (System Type, Location, DISCOM)
+   * and automatic routing into the Telecalling Queue.
    */
   async createLead(
     input: CreateLeadInput, 
     user: { uid: string; name: string }
   ): Promise<Lead> {
+    const validation = validateMandatoryLeadFields(input);
+    if (!validation.valid) {
+      throw new Error(`Lead validation failed: ${validation.errors.join(' ')}`);
+    }
+
+    const now = new Date().toISOString();
+    const initialStage: LeadWorkflowStage = input.workflowStage || (input.assignedTo ? 'SALES_ASSIGNED' : 'TELECALLING');
+    const initialStatus: LeadStatus = input.assignedTo ? 'ASSIGNED' : (input.status || 'NEW');
+
+    const initialTelecalling: TelecallingDetails = {
+      callStatus: input.assignedTo ? 'QUALIFIED' : 'NOT_CALLED',
+      assignedSalespersonId: input.assignedTo || undefined,
+      assignedSalespersonName: input.assignedToName || undefined,
+      handoffAt: input.assignedTo ? now : undefined,
+      selfHandled: false,
+      callCount: 0,
+    };
+
+    const initialHistory: AssignmentHistoryEntry[] = input.assignedTo && input.assignedToName
+      ? [{
+          id: `asg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          role: 'SALES',
+          toUserId: input.assignedTo,
+          toUserName: input.assignedToName,
+          assignedBy: user.uid,
+          assignedByName: user.name,
+          assignedAt: now,
+          mode: 'ASSIGN',
+          reason: 'Assigned during lead creation',
+        }]
+      : [];
+
+    if (localTestStore.isTestModeActive()) {
+      const created = localTestStore.createLead({
+        ...input,
+        systemType: validation.normalizedSystemType,
+        technicalConfig: {
+          ...(input.technicalConfig || {}),
+          systemType: validation.normalizedSystemType,
+        },
+        workflowStage: initialStage,
+        telecallingDetails: initialTelecalling,
+        customerAcceptanceStatus: 'AWAITING_CUSTOMER_RESPONSE',
+        assignmentHistory: initialHistory,
+        assignedToName: input.assignedToName || input.assignedTo,
+        assignedToEmail: input.assignedToEmail,
+        salesExecutiveId: input.assignedTo || undefined,
+        salesExecutiveName: input.assignedToName || undefined,
+        createdBy: user.uid,
+      });
+
+      try {
+        if (initialStage === 'TELECALLING') {
+          await notificationService.notifyNewLeadToTelecalling({
+            organizationId: created.organizationId,
+            leadId: created.id,
+            leadNumber: created.leadNumber,
+            customerName: created.contactPerson,
+            systemType: created.systemType,
+            location: `${created.city}, ${created.state}`,
+          });
+        } else if (created.assignedTo) {
+          await notificationService.notifyLeadAssigned({
+            organizationId: created.organizationId,
+            recipientUserId: created.assignedTo,
+            leadNumber: created.leadNumber,
+            customerName: created.contactPerson,
+            leadId: created.id,
+          });
+        }
+      } catch {
+        // Non-blocking
+      }
+      return created;
+    }
+
     const leadRef = doc(collection(db, 'leads'));
     const leadId = leadRef.id;
     const leadNumber = await this.generateDocumentNumber(input.organizationId, 'LD');
-    const now = new Date().toISOString();
-
-    const initialStatus: LeadStatus = input.assignedTo ? 'ASSIGNED' : (input.status || 'NEW');
 
     // Initial timeline activity
     const initialActivity: ActivityTimelineItem = {
@@ -165,7 +355,7 @@ export const crmService = {
       leadId,
       type: 'LEAD_CREATED',
       title: 'Lead Created',
-      description: `Lead #${leadNumber} created for ${input.contactPerson}${input.companyName ? ` (${input.companyName})` : ''}`,
+      description: `Lead #${leadNumber} created for ${input.contactPerson}${input.companyName ? ` (${input.companyName})` : ''} • Stage: ${initialStage}`,
       performedBy: user.uid,
       performedByName: user.name,
       createdAt: now,
@@ -206,13 +396,27 @@ export const crmService = {
       estimatedValue: Number(input.estimatedValue) || 0,
       assignedTo: input.assignedTo || '',
       assignedToName: input.assignedToName || '',
+      assignedToEmail: input.assignedToEmail || '',
+      salesExecutiveId: input.assignedTo || undefined,
+      salesExecutiveName: input.assignedToName || undefined,
       temperature: input.temperature || 'WARM',
       priority: input.priority || 'MEDIUM',
       status: initialStatus,
+      workflowStage: initialStage,
+      telecallingDetails: initialTelecalling,
+      customerAcceptanceStatus: 'AWAITING_CUSTOMER_RESPONSE',
+      assignmentHistory: initialHistory,
       createdDate: now,
       remarks: input.remarks || '',
+      systemType: validation.normalizedSystemType,
+      salesOrderForm: input.salesOrderForm,
+      salesOrderFormStatus: input.salesOrderFormStatus || (input.salesOrderForm ? 'DRAFT' : 'NOT_STARTED'),
+      serviceDetailsPdf: input.serviceDetailsPdf,
       discomDetails: input.discomDetails,
-      technicalConfig: input.technicalConfig,
+      technicalConfig: {
+        ...(input.technicalConfig || {}),
+        systemType: validation.normalizedSystemType,
+      },
       surveyDetails: input.surveyDetails,
       regulatoryConfig: input.regulatoryConfig,
       createdAt: now,
@@ -240,6 +444,29 @@ export const crmService = {
       // Non-blocking audit log
     }
 
+    try {
+      if (initialStage === 'TELECALLING') {
+        await notificationService.notifyNewLeadToTelecalling({
+          organizationId: lead.organizationId,
+          leadId: lead.id,
+          leadNumber: lead.leadNumber,
+          customerName: lead.contactPerson,
+          systemType: lead.systemType,
+          location: `${lead.city}, ${lead.state}`,
+        });
+      } else if (lead.assignedTo) {
+        await notificationService.notifyLeadAssigned({
+          organizationId: lead.organizationId,
+          recipientUserId: lead.assignedTo,
+          leadNumber: lead.leadNumber,
+          customerName: lead.contactPerson,
+          leadId: lead.id,
+        });
+      }
+    } catch {
+      // Non-blocking notification
+    }
+
     // Also persist initial activity in top-level activities collection for multi-entity reporting
     try {
       const actRef = doc(db, 'activities', initialActivity.id);
@@ -252,27 +479,195 @@ export const crmService = {
   },
 
   /**
+   * Unified External Lead Integration Ingestion
+   * Maps external webhook/portal/ad payloads into the canonical Lead model with identical mandatory validation.
+   */
+  async ingestExternalLead(
+    payload: ExternalLeadPayload,
+    systemActor: { uid: string; name: string } = { uid: 'system_integration', name: 'External Lead Integration' }
+  ): Promise<Lead> {
+    const contactPerson = (payload.contactPerson || payload.name || '').trim();
+    const phone = (payload.phone || payload.mobile || '').trim();
+    const city = (payload.city || payload.district || '').trim();
+    const state = (payload.state || '').trim();
+    const address = (payload.address || city).trim();
+
+    const mappedInput: CreateLeadInput = {
+      organizationId: payload.organizationId,
+      companyName: payload.companyName?.trim(),
+      contactPerson,
+      phone,
+      altPhone: payload.altPhone?.trim(),
+      email: payload.email?.trim(),
+      address,
+      city: city || address,
+      state,
+      pincode: (payload.pincode || '').trim(),
+      source: (payload.sourceName as Lead['source']) || 'Website',
+      productInterest: payload.productInterest || 'Rooftop Solar PV Plant',
+      requirement: payload.requirement || `External inquiry${payload.externalId ? ` (#${payload.externalId})` : ''}`,
+      estimatedValue: Number(payload.estimatedValue) || 500000,
+      temperature: 'WARM',
+      priority: 'MEDIUM',
+      status: 'NEW',
+      workflowStage: 'TELECALLING',
+      systemType: payload.systemType,
+      remarks: payload.remarks,
+      discomDetails: {
+        discomName: payload.discomName?.trim(),
+        discomConsumerNumber: payload.discomConsumerNumber?.trim(),
+        sanctionedLoadKw: payload.sanctionedLoadKw,
+      },
+      technicalConfig: {
+        proposedCapacityKw: payload.proposedCapacityKw || 5,
+        systemType: payload.systemType,
+      },
+    };
+
+    return await this.createLead(mappedInput, systemActor);
+  },
+
+  /**
    * Fetch all leads for an organization with optional status / query filtering
    */
-  async getLeads(organizationId: string): Promise<Lead[]> {
+  async getLeads(organizationId: string, includeDeleted: boolean = false): Promise<Lead[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getLeads(includeDeleted);
+    }
     const leadsRef = collection(db, 'leads');
     const q = query(leadsRef, where('organizationId', '==', organizationId));
     const snap = await getDocs(q);
 
-    const leads = snap.docs.map(d => ({ id: d.id, ...d.data() } as Lead));
+    let leads = snap.docs.map(d => {
+      const data = d.data() as Lead;
+      return {
+        ...data,
+        id: d.id,
+        leadNumber: sanitizeLeadNumber(data.leadNumber || d.id),
+        companyName: sanitizeText(data.companyName),
+        contactPerson: sanitizeText(data.contactPerson),
+        name: sanitizeText(data.name),
+        remarks: sanitizeText(data.remarks),
+      } as Lead;
+    });
+
+    if (!includeDeleted) {
+      leads = leads.filter(l => !l.isDeleted);
+    }
     
     // Sort in memory by createdAt descending
     return leads.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   },
 
   /**
+   * Fetch deleted leads in the Recycle Bin (Admin-only)
+   */
+  async getDeletedLeads(organizationId: string): Promise<Lead[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getDeletedLeads();
+    }
+    const all = await this.getLeads(organizationId, true);
+    return all.filter(l => Boolean(l.isDeleted));
+  },
+
+  /**
    * Fetch single lead by ID
    */
   async getLeadById(leadId: string): Promise<Lead | null> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getLead(leadId);
+    }
     const docRef = doc(db, 'leads', leadId);
     const snap = await getDoc(docRef);
     if (!snap.exists()) return null;
-    return { id: snap.id, ...snap.data() } as Lead;
+    const data = snap.data() as Lead;
+    return {
+      ...data,
+      id: snap.id,
+      leadNumber: sanitizeLeadNumber(data.leadNumber || snap.id),
+      companyName: sanitizeText(data.companyName),
+      contactPerson: sanitizeText(data.contactPerson),
+      name: sanitizeText(data.name),
+      remarks: sanitizeText(data.remarks),
+    } as Lead;
+  },
+
+  /**
+   * Real-time Firestore listener for all organization leads (Desktop <-> Mobile live sync)
+   */
+  subscribeToLeads(
+    organizationId: string,
+    onUpdate: (leads: Lead[]) => void,
+    onError?: (err: Error) => void,
+    includeDeleted: boolean = false
+  ): Unsubscribe {
+    if (localTestStore.isTestModeActive()) {
+      onUpdate(localTestStore.getLeads(includeDeleted));
+      return () => {};
+    }
+    const qRef = query(collection(db, 'leads'), where('organizationId', '==', organizationId));
+    return onSnapshot(
+      qRef,
+      (snap) => {
+        let list = snap.docs.map((d) => {
+          const data = d.data() as Lead;
+          return {
+            ...data,
+            id: d.id,
+            leadNumber: sanitizeLeadNumber(data.leadNumber || d.id),
+            companyName: sanitizeText(data.companyName),
+            contactPerson: sanitizeText(data.contactPerson),
+            name: sanitizeText(data.name),
+            remarks: sanitizeText(data.remarks),
+          } as Lead;
+        });
+        if (!includeDeleted) {
+          list = list.filter(l => !l.isDeleted);
+        }
+        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        onUpdate(list);
+      },
+      (err) => {
+        console.error('subscribeToLeads error:', err);
+        if (onError) onError(err);
+      }
+    );
+  },
+
+  /**
+   * Real-time Firestore listener for single lead detail updates
+   */
+  subscribeToLead(
+    leadId: string,
+    onUpdate: (lead: Lead | null) => void,
+    onError?: (err: Error) => void
+  ): Unsubscribe {
+    if (localTestStore.isTestModeActive()) {
+      onUpdate(localTestStore.getLead(leadId));
+      return () => {};
+    }
+    return onSnapshot(
+      doc(db, 'leads', leadId),
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate(null);
+          return;
+        }
+        const data = snap.data() as Lead;
+        onUpdate({
+          ...data,
+          id: snap.id,
+          leadNumber: sanitizeLeadNumber(data.leadNumber || snap.id),
+          companyName: sanitizeText(data.companyName),
+          contactPerson: sanitizeText(data.contactPerson),
+          name: sanitizeText(data.name),
+          remarks: sanitizeText(data.remarks),
+        } as Lead);
+      },
+      (err) => {
+        if (onError) onError(err);
+      }
+    );
   },
 
   /**
@@ -283,6 +678,10 @@ export const crmService = {
     updates: Partial<Lead>, 
     user: { uid: string; name: string }
   ): Promise<void> {
+    if (localTestStore.isTestModeActive()) {
+      localTestStore.updateLead(leadId, updates);
+      return;
+    }
     const docRef = doc(db, 'leads', leadId);
     const now = new Date().toISOString();
 
@@ -310,20 +709,52 @@ export const crmService = {
     leadId: string, 
     assignedTo: string, 
     assignedToName: string, 
-    user: { uid: string; name: string }
+    user: { uid: string; name: string; role?: string },
+    assignedToEmail?: string
   ): Promise<void> {
+    if (user.role === 'SALES' || user.role === 'TECHNICAL') {
+      throw new Error('Unauthorized: Sales and Technical users cannot assign or reassign leads to other users.');
+    }
+
     const lead = await this.getLeadById(leadId);
     if (!lead) throw new Error('Lead not found');
 
     const now = new Date().toISOString();
     const newStatus: LeadStatus = lead.status === 'NEW' ? 'ASSIGNED' : lead.status;
+    const resolvedEmail = assignedToEmail?.trim().toLowerCase() || lead.assignedToEmail || undefined;
 
-    await updateDoc(doc(db, 'leads', leadId), {
+    if (localTestStore.isTestModeActive()) {
+      localTestStore.updateLead(leadId, {
+        assignedTo,
+        assignedToName,
+        assignedToEmail: resolvedEmail,
+        salesExecutiveId: assignedTo || undefined,
+        salesExecutiveName: assignedToName || undefined,
+        status: newStatus,
+        workflowStage: lead.workflowStage === 'TELECALLING' || !lead.workflowStage ? 'SALES_ASSIGNED' : lead.workflowStage,
+        updatedAt: now,
+      });
+
+      await this.addLeadActivity(leadId, lead.organizationId, {
+        type: 'LEAD_ASSIGNED',
+        title: 'Lead Assigned',
+        description: `Lead assigned to ${assignedToName}`,
+        performedBy: user.uid,
+        performedByName: user.name,
+      });
+      return;
+    }
+
+    await updateDoc(doc(db, 'leads', leadId), sanitizeData({
       assignedTo,
       assignedToName,
+      assignedToEmail: resolvedEmail,
+      salesExecutiveId: assignedTo || undefined,
+      salesExecutiveName: assignedToName || undefined,
       status: newStatus,
+      workflowStage: lead.workflowStage === 'TELECALLING' || !lead.workflowStage ? 'SALES_ASSIGNED' : lead.workflowStage,
       updatedAt: now,
-    });
+    }));
 
     await this.addLeadActivity(leadId, lead.organizationId, {
       type: 'LEAD_ASSIGNED',
@@ -334,32 +765,380 @@ export const crmService = {
     });
   },
 
+  /**
+   * Telecalling Workflow: Log call outcome, complete personal details, and optionally schedule follow-up
+   */
+  async logTelecallingActivity(
+    leadId: string,
+    payload: {
+      callStatus: TelecallingCallStatus;
+      callRemarks?: string;
+      contactPerson?: string;
+      phone?: string;
+      altPhone?: string;
+      email?: string;
+      address?: string;
+      city?: string;
+      state?: string;
+      pincode?: string;
+      followUpDate?: string;
+      followUpType?: FollowUp['type'];
+    },
+    user: { uid: string; name: string; role?: string }
+  ): Promise<Lead> {
+    if (user.role && !['ADMIN', 'MANAGER', 'TELECALLING'].includes(user.role)) {
+      throw new Error('Unauthorized: Only Telecalling, Manager, or Admin users can execute telecalling workflow updates.');
+    }
+
+    const lead = await this.getLeadById(leadId);
+    if (!lead) throw new Error('Lead not found');
+
+    const now = new Date().toISOString();
+    const prevTelecalling = lead.telecallingDetails || { callStatus: 'NOT_CALLED', callCount: 0 };
+    const updatedTelecalling: TelecallingDetails = {
+      ...prevTelecalling,
+      callStatus: payload.callStatus,
+      lastCalledAt: now,
+      callRemarks: payload.callRemarks?.trim() || prevTelecalling.callRemarks,
+      telecallerId: user.uid,
+      telecallerName: user.name,
+      callCount: (prevTelecalling.callCount || 0) + 1,
+    };
+
+    const newStatus: LeadStatus =
+      payload.callStatus === 'DISQUALIFIED'
+        ? 'LOST'
+        : payload.followUpDate
+          ? 'FOLLOW_UP'
+          : payload.callStatus === 'QUALIFIED'
+            ? 'QUALIFIED'
+            : payload.callStatus === 'CONNECTED'
+              ? 'CONTACTED'
+              : lead.status;
+
+    const updates: Partial<Lead> = {
+      telecallingDetails: updatedTelecalling,
+      contactPerson: payload.contactPerson?.trim() || lead.contactPerson,
+      phone: payload.phone?.trim() || lead.phone,
+      altPhone: payload.altPhone !== undefined ? payload.altPhone.trim() : lead.altPhone,
+      email: payload.email !== undefined ? payload.email.trim() : lead.email,
+      address: payload.address?.trim() || lead.address,
+      city: payload.city?.trim() || lead.city,
+      state: payload.state?.trim() || lead.state,
+      pincode: payload.pincode?.trim() || lead.pincode,
+      remarks: payload.callRemarks?.trim() || lead.remarks,
+      lastContactedDate: now,
+      nextFollowUpDate: payload.followUpDate || lead.nextFollowUpDate,
+      status: newStatus,
+      workflowStage: lead.workflowStage || 'TELECALLING',
+      updatedAt: now,
+    };
+
+    if (localTestStore.isTestModeActive()) {
+      localTestStore.updateLead(leadId, updates);
+    } else {
+      await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+    }
+
+    if (payload.followUpDate) {
+      try {
+        await this.createFollowUp({
+          organizationId: lead.organizationId,
+          leadId,
+          leadName: updates.contactPerson || lead.contactPerson,
+          leadPhone: updates.phone || lead.phone,
+          leadCompany: lead.companyName,
+          assignedTo: user.uid,
+          assignedToName: user.name,
+          type: payload.followUpType || 'Call',
+          scheduledAt: payload.followUpDate,
+          remarks: payload.callRemarks || 'Telecalling scheduled follow-up',
+        }, user);
+      } catch {
+        // Non-blocking
+      }
+    }
+
+    const act = await this.addLeadActivity(leadId, lead.organizationId, {
+      type: 'CALL',
+      title: `Telecalling Update: ${payload.callStatus}`,
+      description: `${user.name} logged call (${payload.callStatus})${payload.callRemarks ? ` — "${payload.callRemarks}"` : ''}`,
+      performedBy: user.uid,
+      performedByName: user.name,
+    });
+
+    return { ...lead, ...updates, activities: [act, ...(lead.activities || [])].slice(0, 30) };
+  },
+
+  /**
+   * Telecalling Workflow: Assign lead to a Sales Person with full history & notification
+   */
+  async assignLeadToSalesFromTelecalling(
+    leadId: string,
+    salesUserId: string,
+    salesUserName: string,
+    user: { uid: string; name: string; role?: string },
+    notes?: string,
+    salesUserEmail?: string
+  ): Promise<Lead> {
+    if (user.role && !['ADMIN', 'MANAGER', 'TELECALLING'].includes(user.role)) {
+      throw new Error('Unauthorized: Only Telecalling, Manager, or Admin users can assign leads to Sales.');
+    }
+    if (!salesUserId) throw new Error('Please select a Sales Person.');
+
+    const lead = await this.getLeadById(leadId);
+    if (!lead) throw new Error('Lead not found');
+
+    const now = new Date().toISOString();
+    const historyEntry: AssignmentHistoryEntry = {
+      id: `asg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      role: 'SALES',
+      fromUserId: lead.assignedTo || undefined,
+      fromUserName: lead.assignedToName || undefined,
+      toUserId: salesUserId,
+      toUserName: salesUserName,
+      assignedBy: user.uid,
+      assignedByName: user.name,
+      assignedAt: now,
+      mode: 'ASSIGN',
+      reason: notes || 'Assigned by Telecalling to Sales Person',
+    };
+
+    const updatedTelecalling: TelecallingDetails = {
+      ...(lead.telecallingDetails || { callStatus: 'QUALIFIED' }),
+      callStatus: lead.telecallingDetails?.callStatus === 'NOT_CALLED' ? 'QUALIFIED' : (lead.telecallingDetails?.callStatus || 'QUALIFIED'),
+      telecallerId: lead.telecallingDetails?.telecallerId || user.uid,
+      telecallerName: lead.telecallingDetails?.telecallerName || user.name,
+      selfHandled: false,
+      assignedSalespersonId: salesUserId,
+      assignedSalespersonName: salesUserName,
+      handoffAt: now,
+    };
+
+    const updates: Partial<Lead> = {
+      assignedTo: salesUserId,
+      assignedToName: salesUserName,
+      assignedToEmail: salesUserEmail?.trim().toLowerCase() || undefined,
+      salesExecutiveId: salesUserId,
+      salesExecutiveName: salesUserName,
+      status: lead.status === 'NEW' ? 'ASSIGNED' : lead.status,
+      workflowStage: 'SALES_ASSIGNED',
+      telecallingDetails: updatedTelecalling,
+      assignmentHistory: [...(lead.assignmentHistory || []), historyEntry],
+      updatedAt: now,
+    };
+
+    if (localTestStore.isTestModeActive()) {
+      localTestStore.updateLead(leadId, updates);
+    } else {
+      await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+    }
+
+    const act = await this.addLeadActivity(leadId, lead.organizationId, {
+      type: 'LEAD_ASSIGNED',
+      title: 'Assigned to Sales Person',
+      description: `${user.name} (Telecalling) assigned Lead #${lead.leadNumber} to ${salesUserName}.${notes ? ` Notes: ${notes}` : ''}`,
+      performedBy: user.uid,
+      performedByName: user.name,
+    });
+
+    try {
+      await notificationService.notifyLeadAssigned({
+        organizationId: lead.organizationId,
+        recipientUserId: salesUserId,
+        leadNumber: lead.leadNumber,
+        customerName: lead.contactPerson || lead.name || 'Customer',
+        leadId: lead.id,
+      });
+    } catch {
+      // Non-blocking
+    }
+
+    return { ...lead, ...updates, activities: [act, ...(lead.activities || [])].slice(0, 30) };
+  },
+
+  /**
+   * Telecalling Workflow: Select Self-Handling (same Telecalling user executes Sales Person stages)
+   */
+  async selectTelecallerSelfHandling(
+    leadId: string,
+    user: { uid: string; name: string; role?: string }
+  ): Promise<Lead> {
+    if (user.role && !['ADMIN', 'MANAGER', 'TELECALLING'].includes(user.role)) {
+      throw new Error('Unauthorized: Only Telecalling, Manager, or Admin users can select self-handling.');
+    }
+
+    const lead = await this.getLeadById(leadId);
+    if (!lead) throw new Error('Lead not found');
+
+    const now = new Date().toISOString();
+    const historyEntry: AssignmentHistoryEntry = {
+      id: `asg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      role: 'SALES_SELF_HANDLED',
+      fromUserId: lead.assignedTo || undefined,
+      fromUserName: lead.assignedToName || undefined,
+      toUserId: user.uid,
+      toUserName: user.name,
+      assignedBy: user.uid,
+      assignedByName: user.name,
+      assignedAt: now,
+      mode: 'SELF_HANDLE',
+      reason: 'Telecalling selected self-handling to execute Sales Person workflow',
+    };
+
+    const updatedTelecalling: TelecallingDetails = {
+      ...(lead.telecallingDetails || { callStatus: 'QUALIFIED' }),
+      callStatus: lead.telecallingDetails?.callStatus === 'NOT_CALLED' ? 'QUALIFIED' : (lead.telecallingDetails?.callStatus || 'QUALIFIED'),
+      telecallerId: user.uid,
+      telecallerName: user.name,
+      selfHandled: true,
+      selfHandledAt: now,
+      assignedSalespersonId: user.uid,
+      assignedSalespersonName: user.name,
+      handoffAt: now,
+    };
+
+    const updates: Partial<Lead> = {
+      assignedTo: user.uid,
+      assignedToName: user.name,
+      salesExecutiveId: user.uid,
+      salesExecutiveName: user.name,
+      status: lead.status === 'NEW' ? 'ASSIGNED' : lead.status,
+      workflowStage: 'SALES_ASSIGNED',
+      telecallingDetails: updatedTelecalling,
+      assignmentHistory: [...(lead.assignmentHistory || []), historyEntry],
+      updatedAt: now,
+    };
+
+    if (localTestStore.isTestModeActive()) {
+      localTestStore.updateLead(leadId, updates);
+    } else {
+      await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+    }
+
+    const act = await this.addLeadActivity(leadId, lead.organizationId, {
+      type: 'LEAD_ASSIGNED',
+      title: 'Telecalling Self-Handling Enabled',
+      description: `${user.name} selected self-handling for Lead #${lead.leadNumber} and assumed Sales Person workflow responsibilities.`,
+      performedBy: user.uid,
+      performedByName: user.name,
+    });
+
+    return { ...lead, ...updates, activities: [act, ...(lead.activities || [])].slice(0, 30) };
+  },
+
+  /**
+   * Sales Person Workflow: Capture & persist Sales Person GPS coordinates on the Lead
+   */
+  async saveSalesPersonGps(
+    leadId: string,
+    gps: {
+      latitude: number | string;
+      longitude: number | string;
+      accuracyMeters?: number;
+      isManual?: boolean;
+      addressLabel?: string;
+    },
+    user: { uid: string; name: string; role?: string }
+  ): Promise<Lead> {
+    const lead = await this.getLeadById(leadId);
+    if (!lead) throw new Error('Lead not found');
+
+    const isSelfHandlingTelecaller =
+      user.role === 'TELECALLING' &&
+      Boolean(lead.telecallingDetails?.selfHandled) &&
+      lead.assignedTo === user.uid;
+
+    if (user.role && !['ADMIN', 'MANAGER', 'SALES'].includes(user.role) && !isSelfHandlingTelecaller) {
+      throw new Error('Unauthorized: Only assigned Sales Person, self-handling Telecaller, Manager, or Admin can record Sales GPS coordinates.');
+    }
+
+    const latStr = String(gps.latitude ?? '').trim();
+    const lngStr = String(gps.longitude ?? '').trim();
+    if (!latStr || !lngStr || isNaN(Number(latStr)) || isNaN(Number(lngStr))) {
+      throw new Error('Valid numeric latitude and longitude coordinates are required.');
+    }
+
+    const now = new Date().toISOString();
+    const captureMethod: 'GPS' | 'MANUAL' = gps.isManual ? 'MANUAL' : 'GPS';
+    const addressLabel = gps.addressLabel?.trim() || `${lead.city || ''}${lead.state ? `, ${lead.state}` : ''}`;
+
+    // Perform reverse-geocoding of Sales GPS coordinates
+    const geocodeResult = await geocodingService.reverseGeocode(Number(latStr), Number(lngStr));
+    const installationAddress = geocodeResult.address;
+
+    const salesPersonGps: SalesPersonGps = {
+      latitude: Number(latStr),
+      longitude: Number(lngStr),
+      accuracyMeters: gps.accuracyMeters,
+      capturedAt: now,
+      capturedBy: user.uid,
+      capturedByName: user.name,
+      isManual: Boolean(gps.isManual),
+      captureMethod,
+      addressLabel: installationAddress || addressLabel,
+    };
+
+    const salesLocation: GeoLocationRecord = {
+      latitude: Number(latStr),
+      longitude: Number(lngStr),
+      accuracyMeters: gps.accuracyMeters,
+      capturedAt: now,
+      capturedBy: user.uid,
+      capturedByName: user.name,
+      captureMethod,
+      addressLabel: installationAddress || addressLabel,
+    };
+
+    const updates: Partial<Lead> = {
+      salesPersonGps,
+      salesLocation,
+      installationAddress,
+      installationAddressSource: 'SALES_GPS_REVERSE_GEOCODE',
+      installationAddressGeocodedAt: now,
+      ...(lead.salesOrderForm ? { 
+        salesOrderForm: { 
+          ...lead.salesOrderForm, 
+          salesLocation,
+          installationAddress,
+        } 
+      } : {}),
+      updatedAt: now,
+    };
+
+    if (localTestStore.isTestModeActive()) {
+      localTestStore.updateLead(leadId, updates);
+    } else {
+      await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+    }
+
+    const act = await this.addLeadActivity(leadId, lead.organizationId, {
+      type: 'STATUS_CHANGE',
+      title: 'Sales Person GPS Captured',
+      description: `${user.name} captured site GPS coordinates (${salesPersonGps.latitude}, ${salesPersonGps.longitude}).`,
+      performedBy: user.uid,
+      performedByName: user.name,
+    });
+
+    return { ...lead, ...updates, activities: [act, ...(lead.activities || [])].slice(0, 30) };
+  },
+
   isPermittedTransition(from: LeadStatus, to: LeadStatus): boolean {
     return isPermittedTransition(from, to);
   },
 
+  /**
+   * New Workflow Gate: Quotation Preparation happens AFTER Initial Sales Order Form (and before Technical Assignment / Site Survey)
+   */
   evaluateQuotationReadiness(lead: Lead): { isReady: boolean; reason?: string } {
-    const p2Complete = lead.salesOrderFormStatus === 'COMPLETED';
-    const p3Complete = lead.siteSurveyFormStatus === 'COMPLETED' || lead.siteSurveyStatus === 'COMPLETED';
+    const p2Complete = lead.salesOrderFormStatus === 'COMPLETED' || lead.salesOrderFormStatus === 'SUBMITTED';
 
-    if (p2Complete && p3Complete) {
+    if (p2Complete) {
       return { isReady: true };
-    }
-    if (!p2Complete && !p3Complete) {
-      return { 
-        isReady: false, 
-        reason: 'Both Sales Order Form (Phase 2) and Site Survey Checklist (Phase 3) must be completed before generating a CPQ Quotation.' 
-      };
-    }
-    if (!p2Complete) {
-      return { 
-        isReady: false, 
-        reason: 'Sales Order Form (Phase 2) must be completed before generating a CPQ Quotation.' 
-      };
     }
     return { 
       isReady: false, 
-      reason: 'Site Survey Checklist (Phase 3) must be completed before generating a CPQ Quotation.' 
+      reason: 'Initial Sales Order Form must be completed before preparing a quotation.' 
     };
   },
 
@@ -367,18 +1146,34 @@ export const crmService = {
     leadId: string,
     payload: Partial<SalesOrderFormData>,
     targetStatus: SalesOrderFormStatus,
-    currentUser: { uid: string; name: string }
+    currentUser: { uid: string; name: string; role?: string }
   ): Promise<Lead> {
     const lead = await this.getLeadById(leadId);
     if (!lead) throw new Error('Lead not found');
 
     if (targetStatus === 'COMPLETED') {
       if (!payload.solarPlantCapacity?.trim()) {
-        throw new Error('Solar Plant Capacity is required on Sales Order Form.');
+        throw new Error('Solar Plant Capacity is required on Initial Sales Order Form.');
       }
     }
 
     const now = new Date().toISOString();
+
+    let reverseInstallationAddress: string | undefined = undefined;
+    if (payload.salesLocation?.latitude && payload.salesLocation?.longitude) {
+      try {
+        const geo = await geocodingService.reverseGeocode(
+          Number(payload.salesLocation.latitude),
+          Number(payload.salesLocation.longitude)
+        );
+        if (geo.success && geo.address) {
+          reverseInstallationAddress = geo.address;
+        }
+      } catch {
+        // Fallback gracefully
+      }
+    }
+
     const salesOrderForm: SalesOrderFormData = {
       customerName: payload.customerName || lead.contactPerson || lead.name || '',
       customerContactNumber: payload.customerContactNumber || lead.phone || '',
@@ -398,6 +1193,13 @@ export const crmService = {
       totalProjectCost: payload.totalProjectCost || '',
       subsidy: payload.subsidy || '',
       notes: payload.notes || '',
+      totalUnitsConsumed: payload.totalUnitsConsumed || lead.salesOrderForm?.totalUnitsConsumed,
+      numberOfMonthsConsidered: payload.numberOfMonthsConsidered || lead.salesOrderForm?.numberOfMonthsConsidered,
+      solarEligibilityStatus: payload.solarEligibilityStatus || lead.salesOrderForm?.solarEligibilityStatus,
+      solarEligibilityRemarks: payload.solarEligibilityRemarks || lead.salesOrderForm?.solarEligibilityRemarks,
+      serviceDetailsPdfId: payload.serviceDetailsPdfId || lead.serviceDetailsPdf?.id,
+      serviceDetailsPdfName: payload.serviceDetailsPdfName || lead.serviceDetailsPdf?.fileName,
+      salesLocation: payload.salesLocation || lead.salesOrderForm?.salesLocation || lead.salesLocation,
       savedAt: now,
       submittedAt: targetStatus === 'COMPLETED' ? now : undefined,
       submittedBy: targetStatus === 'COMPLETED' ? currentUser.uid : undefined,
@@ -410,26 +1212,68 @@ export const crmService = {
       salesOrderFormStatus: targetStatus,
     });
 
+    const nextStage: LeadWorkflowStage | undefined =
+      targetStatus === 'COMPLETED' && (!lead.workflowStage || ['TELECALLING', 'SALES_ASSIGNED'].includes(lead.workflowStage))
+        ? 'INITIAL_SO_COMPLETED'
+        : lead.workflowStage;
+
     const updates: Partial<Lead> = {
       salesOrderForm,
       salesOrderFormStatus: targetStatus,
       salesOrderFormUpdatedAt: now,
+      ...(reverseInstallationAddress ? {
+        installationAddress: reverseInstallationAddress,
+        installationAddressSource: 'SALES_GPS_REVERSE_GEOCODE',
+        installationAddressGeocodedAt: now,
+      } : {}),
+      ...(payload.salesLocation ? {
+        salesLocation: payload.salesLocation,
+        salesPersonGps: {
+          latitude: payload.salesLocation.latitude,
+          longitude: payload.salesLocation.longitude,
+          accuracyMeters: payload.salesLocation.accuracyMeters,
+          capturedAt: payload.salesLocation.capturedAt,
+          capturedBy: payload.salesLocation.capturedBy,
+          capturedByName: payload.salesLocation.capturedByName || currentUser.name,
+          isManual: payload.salesLocation.captureMethod === 'MANUAL',
+          captureMethod: payload.salesLocation.captureMethod,
+          addressLabel: payload.salesLocation.addressLabel || '',
+        },
+      } : {}),
       isQuotationReady: readiness.isReady,
+      workflowStage: nextStage,
       updatedAt: now,
     };
 
-    await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+    if (localTestStore.isTestModeActive()) {
+      const updated = localTestStore.updateLead(leadId, updates);
+      return updated;
+    }
+
+    await setDoc(doc(db, 'leads', leadId), sanitizeData(updates), { merge: true });
     return { ...lead, ...updates };
   },
 
   async saveSiteSurveyChecklist(
     leadId: string,
-    payload: Partial<SiteSurveyChecklistData>,
+    payload: Partial<SiteSurveyChecklistData> & { siteLocationConfirmed?: boolean },
     targetStatus: SiteSurveyFormStatus,
-    currentUser: { uid: string; name: string }
+    currentUser: { uid: string; name: string; role?: string }
   ): Promise<Lead> {
     const lead = await this.getLeadById(leadId);
     if (!lead) throw new Error('Lead not found');
+
+    // Protect submitted surveys from unauthorized modification unless Admin/Manager or explicit Revision cycle
+    const isAlreadyCompleted = lead.siteSurveyFormStatus === 'COMPLETED' || lead.siteSurveyStatus === 'COMPLETED';
+    const isRevisionOrAdmin =
+      currentUser.role === 'ADMIN' ||
+      currentUser.role === 'MANAGER' ||
+      lead.workflowStage === 'REVISION_REQUESTED' ||
+      lead.workflowStage === 'TECHNICAL_ASSIGNED';
+
+    if (isAlreadyCompleted && !isRevisionOrAdmin) {
+      throw new Error('Submitted Site Survey is locked. Revisions require an Admin or active Revision workflow.');
+    }
 
     if (targetStatus === 'COMPLETED') {
       if (!payload.proposedPlantCapacity?.trim()) {
@@ -438,9 +1282,29 @@ export const crmService = {
     }
 
     const now = new Date().toISOString();
+    const siteSurveyId = lead.siteSurveyId || `srv_${lead.id}`;
+    const latNum = payload.latitude !== undefined && payload.latitude !== '' ? Number(payload.latitude) : NaN;
+    const lngNum = payload.longitude !== undefined && payload.longitude !== '' ? Number(payload.longitude) : NaN;
+    const hasValidCoords = !isNaN(latNum) && !isNaN(lngNum) && !(latNum === 0 && lngNum === 0);
+    const derivedSiteLocation: GeoLocationRecord | undefined = payload.siteLocation
+      ? payload.siteLocation
+      : hasValidCoords
+      ? {
+          latitude: latNum,
+          longitude: lngNum,
+          accuracyMeters: payload.gpsAccuracy,
+          capturedAt: now,
+          capturedBy: currentUser.uid,
+          capturedByName: currentUser.name,
+          captureMethod: payload.captureMethod || 'GPS',
+          addressLabel: payload.location || lead.city || '',
+        }
+      : lead.siteLocation;
+
     const siteSurveyChecklist: SiteSurveyChecklistData = {
       ...(lead.siteSurveyChecklist || ({} as any)),
       ...payload,
+      ...(derivedSiteLocation ? { siteLocation: derivedSiteLocation } : {}),
       savedAt: now,
       completedAt: targetStatus === 'COMPLETED' ? now : undefined,
       completedBy: targetStatus === 'COMPLETED' ? currentUser.uid : undefined,
@@ -454,16 +1318,74 @@ export const crmService = {
     });
 
     const updates: Partial<Lead> = {
+      siteSurveyId,
       siteSurveyChecklist,
       siteSurveyChecklistData: siteSurveyChecklist,
       siteSurveyFormStatus: targetStatus,
       siteSurveyStatus: targetStatus,
       siteSurveyUpdatedAt: now,
+      ...(derivedSiteLocation ? {
+        siteLocation: derivedSiteLocation,
+        surveyDetails: {
+          ...(lead.surveyDetails || {}),
+          siteLatitude: derivedSiteLocation.latitude,
+          siteLongitude: derivedSiteLocation.longitude,
+          locationAccuracyMeters: derivedSiteLocation.accuracyMeters,
+          isLocationManuallyEntered: derivedSiteLocation.captureMethod === 'MANUAL',
+          locationCapturedAt: derivedSiteLocation.capturedAt,
+        },
+      } : {}),
+      siteLocationConfirmed: payload.siteLocationConfirmed !== undefined ? payload.siteLocationConfirmed : (hasValidCoords || lead.siteLocationConfirmed),
+      siteLocationConfirmedAt: (payload.siteLocationConfirmed || hasValidCoords) ? (lead.siteLocationConfirmedAt || now) : lead.siteLocationConfirmedAt,
       isQuotationReady: readiness.isReady,
+      workflowStage: targetStatus === 'COMPLETED' ? 'SURVEY_COMPLETED' : lead.workflowStage,
       updatedAt: now,
     };
 
-    await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+    if (localTestStore.isTestModeActive()) {
+      const updated = localTestStore.updateLead(leadId, updates);
+      if (targetStatus === 'COMPLETED') {
+        try {
+          await notificationService.notifySiteSurveySubmitted({
+            organizationId: lead.organizationId,
+            leadId: lead.id,
+            leadNumber: lead.leadNumber,
+            customerName: lead.contactPerson || lead.name || 'Customer',
+            salesUserId: lead.salesExecutiveId || lead.assignedTo || undefined,
+            surveyorName: currentUser.name,
+          });
+        } catch {
+          // Non-blocking
+        }
+      }
+      return updated;
+    }
+
+    await setDoc(doc(db, 'leads', leadId), sanitizeData(updates), { merge: true });
+
+    if (targetStatus === 'COMPLETED') {
+      await this.addLeadActivity(leadId, lead.organizationId, {
+        type: 'STATUS_CHANGE',
+        title: `Site Survey Completed (${siteSurveyId})`,
+        description: `${currentUser.name} submitted the completed Site Survey Checklist.`,
+        performedBy: currentUser.uid,
+        performedByName: currentUser.name,
+      });
+
+      try {
+        await notificationService.notifySiteSurveySubmitted({
+          organizationId: lead.organizationId,
+          leadId: lead.id,
+          leadNumber: lead.leadNumber,
+          customerName: lead.contactPerson || lead.name || 'Customer',
+          salesUserId: lead.salesExecutiveId || lead.assignedTo || undefined,
+          surveyorName: currentUser.name,
+        });
+      } catch {
+        // Non-blocking
+      }
+    }
+
     return { ...lead, ...updates };
   },
 
@@ -472,16 +1394,78 @@ export const crmService = {
     engineerId: string,
     engineerName: string,
     reason: string,
-    currentUser: { uid: string; name: string }
+    currentUser: { uid: string; name: string; role?: string }
   ): Promise<Lead> {
+    if (!leadId) throw new Error('Lead ID is required.');
+    if (!engineerId) throw new Error('Please select a valid Technical Engineer.');
+
     const lead = await this.getLeadById(leadId);
     if (!lead) throw new Error('Lead not found');
 
-    if (lead.salesOrderFormStatus !== 'COMPLETED') {
-      throw new Error('Cannot transfer lead: Sales Order Form (Phase 2) must be completed and validated before transfer to Technical Engineer.');
+    // 1. User Authorization Check (Admin, Manager, Sales, or self-handling Telecaller permitted)
+    const isSelfHandlingTelecaller =
+      currentUser.role === 'TELECALLING' &&
+      Boolean(lead.telecallingDetails?.selfHandled) &&
+      lead.assignedTo === currentUser.uid;
+
+    if (currentUser.role && !['ADMIN', 'MANAGER', 'SALES'].includes(currentUser.role) && !isSelfHandlingTelecaller) {
+      throw new Error('Unauthorized: You do not have permission to assign leads to the Technical Team.');
+    }
+
+    // 2. Mandatory Initial Sales Order Form Completion Validation
+    if (lead.salesOrderFormStatus !== 'COMPLETED' && lead.salesOrderFormStatus !== 'SUBMITTED') {
+      throw new Error(
+        'Cannot transfer lead: Initial Sales Order Form must be completely filled in and saved before assigning to Technical.'
+      );
+    }
+
+    // 3. Mandatory Fields Verification on Saved Form Data
+    const form = lead.salesOrderForm;
+    if (!form) {
+      throw new Error('Cannot transfer lead: Initial Sales Order Form data is missing.');
+    }
+    if (!form.savedAt && !form.submittedAt) {
+      throw new Error('Cannot transfer lead: Initial Sales Order Form has not been successfully saved and persisted.');
+    }
+    if (!form.solarPlantCapacity?.trim()) {
+      throw new Error('Cannot transfer lead: Solar Plant Capacity is required on Initial Sales Order Form.');
+    }
+    if (!form.customerName?.trim() && !lead.contactPerson?.trim() && !lead.name?.trim()) {
+      throw new Error('Cannot transfer lead: Customer Name is required on Initial Sales Order Form.');
+    }
+    if (!form.customerContactNumber?.trim() && !lead.phone?.trim()) {
+      throw new Error('Cannot transfer lead: Customer Contact Number is required on Initial Sales Order Form.');
+    }
+    if (!form.billingAddress?.trim() && !lead.address?.trim()) {
+      throw new Error('Cannot transfer lead: Installation/Billing Address is required on Initial Sales Order Form.');
+    }
+
+    // 4. Optional linked quotation snapshot (Admin approval is NOT required for Technical Assignment)
+    let linkedQuotation: Quotation | null = null;
+    if (localTestStore.isTestModeActive()) {
+      const allQuotes = localTestStore.getQuotations();
+      linkedQuotation =
+        (lead.quotationId ? allQuotes.find(q => q.id === lead.quotationId) : undefined) ||
+        allQuotes.find(q => q.leadId === lead.id && q.isCurrentVersion !== false) ||
+        allQuotes.find(q => q.leadId === lead.id) ||
+        null;
+    } else if (lead.quotationId) {
+      const qSnap = await getDoc(doc(db, 'quotations', lead.quotationId));
+      if (qSnap.exists()) {
+        linkedQuotation = { id: qSnap.id, ...qSnap.data() } as Quotation;
+      }
+    } else {
+      const qSnap = await getDocs(
+        query(collection(db, 'quotations'), where('organizationId', '==', lead.organizationId), where('leadId', '==', lead.id))
+      );
+      if (!qSnap.empty) {
+        const docs = qSnap.docs.map(d => ({ id: d.id, ...d.data() } as Quotation));
+        linkedQuotation = docs.find(q => q.isCurrentVersion !== false) || docs[0] || null;
+      }
     }
 
     const now = new Date().toISOString();
+    const siteSurveyId = lead.siteSurveyId || `srv_${lead.id}`;
     const transferRecord: LeadTransferRecord = {
       id: `tr_${Date.now()}`,
       leadId: lead.id,
@@ -496,6 +1480,20 @@ export const crmService = {
       status: 'ACTIVE',
     };
 
+    const assignmentEntry: AssignmentHistoryEntry = {
+      id: `asg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      role: 'TECHNICAL',
+      fromUserId: lead.technicalEngineerId || undefined,
+      fromUserName: lead.technicalEngineerName || undefined,
+      toUserId: engineerId,
+      toUserName: engineerName,
+      assignedBy: currentUser.uid,
+      assignedByName: currentUser.name,
+      assignedAt: now,
+      mode: 'TRANSFER',
+      reason: reason || 'Technical Site Survey assignment',
+    };
+
     const updates: Partial<Lead> = {
       technicalEngineerId: engineerId,
       technicalEngineerName: engineerName,
@@ -506,22 +1504,55 @@ export const crmService = {
       transferredByName: currentUser.name,
       transferReason: reason,
       transferHistory: [...(lead.transferHistory || []), transferRecord],
+      assignmentHistory: [...(lead.assignmentHistory || []), assignmentEntry],
+      ...(linkedQuotation ? {
+        quotationId: linkedQuotation.id,
+        quotationNumber: linkedQuotation.quotationNumber,
+        quotationStatus: linkedQuotation.status,
+        adminApprovalStatus: linkedQuotation.adminApprovalStatus || lead.adminApprovalStatus,
+      } : {}),
+      siteSurveyId,
       siteSurveyFormStatus: lead.siteSurveyFormStatus || 'NOT_STARTED',
+      workflowStage: 'TECHNICAL_ASSIGNED',
       updatedAt: now,
     };
 
-    await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+    if (localTestStore.isTestModeActive()) {
+      const updated = localTestStore.transferLeadToTechnical(leadId, engineerId, engineerName, reason, currentUser);
+      localTestStore.updateLead(leadId, updates);
+      try {
+        await notificationService.notifyTechnicalAssigned({
+          organizationId: lead.organizationId,
+          engineerId,
+          leadId: lead.id,
+          leadNumber: lead.leadNumber,
+          customerName: lead.contactPerson || lead.name || 'Customer',
+          systemType: lead.systemType,
+        });
+      } catch {
+        // Non-blocking
+      }
+      return { ...updated, ...updates };
+    }
+
+    await setDoc(doc(db, 'leads', leadId), sanitizeData(updates), { merge: true });
+
+    await this.addLeadActivity(leadId, lead.organizationId, {
+      type: 'LEAD_ASSIGNED',
+      title: `Assigned to Technical Engineer (${engineerName})`,
+      description: `Lead #${lead.leadNumber}${linkedQuotation ? ` (Quote #${linkedQuotation.quotationNumber} • ${linkedQuotation.status})` : ''} assigned to ${engineerName} for Site Survey.`,
+      performedBy: currentUser.uid,
+      performedByName: currentUser.name,
+    });
 
     try {
-      await notificationService.createNotification({
+      await notificationService.notifyTechnicalAssigned({
         organizationId: lead.organizationId,
-        recipientUserId: engineerId,
-        title: 'New Site Survey Assigned',
-        message: `Lead ${lead.leadNumber} (${lead.contactPerson || lead.name || 'Customer'}) has been transferred to you for Site Survey (Phase 3).`,
-        type: 'LEAD_ASSIGNED',
-        priority: 'HIGH',
-        recordId: lead.id,
-        recordNumber: lead.leadNumber,
+        engineerId,
+        leadId: lead.id,
+        leadNumber: lead.leadNumber,
+        customerName: lead.contactPerson || lead.name || 'Customer',
+        systemType: lead.systemType,
       });
     } catch {
       // ignore in offline/sandbox
@@ -555,6 +1586,274 @@ export const crmService = {
     });
 
     return { ...lead, ...finalUpdates };
+  },
+
+  /**
+   * Delete Lead (Admin-only soft delete into shared Recycle Bin with full cascading deletion of related records)
+   */
+  async deleteLead(
+    leadId: string,
+    currentUser: { uid: string; name: string; role?: string },
+    reason?: string
+  ): Promise<void> {
+    if (currentUser?.role !== 'ADMIN') {
+      throw new Error('Unauthorized: Only administrators with the ADMIN role can delete leads.');
+    }
+
+    if (localTestStore.isTestModeActive()) {
+      const ok = localTestStore.deleteLead(leadId, currentUser);
+      if (!ok) throw new Error('Lead not found in local test store');
+      return;
+    }
+
+    const leadRef = doc(db, 'leads', leadId);
+    const snap = await getDoc(leadRef);
+    if (!snap.exists()) throw new Error('Lead not found');
+    const leadData = snap.data();
+
+    const now = new Date().toISOString();
+
+    // 1. Cascade delete all linked Quotations
+    try {
+      const qQuotes = query(collection(db, 'quotations'), where('leadId', '==', leadId));
+      const quotesSnap = await getDocs(qQuotes);
+      for (const qDoc of quotesSnap.docs) {
+        await deleteDoc(doc(db, 'quotations', qDoc.id)).catch(() => {});
+      }
+      if (leadData?.quotationId) {
+        await deleteDoc(doc(db, 'quotations', leadData.quotationId)).catch(() => {});
+      }
+    } catch (err) {
+      console.warn('Error cascade deleting quotations for lead:', err);
+    }
+
+    // 2. Cascade delete all linked Sales Orders, Invoices, Dispatches, Payments
+    try {
+      const qSo = query(collection(db, 'salesOrders'), where('leadId', '==', leadId));
+      const soSnap = await getDocs(qSo);
+      const soDocs = [...soSnap.docs];
+      if (leadData?.salesOrderId && !soDocs.some(d => d.id === leadData.salesOrderId)) {
+        const singleSo = await getDoc(doc(db, 'salesOrders', leadData.salesOrderId)).catch(() => null);
+        if (singleSo && singleSo.exists()) soDocs.push(singleSo as any);
+      }
+
+      for (const soDoc of soDocs) {
+        const soId = soDoc.id;
+
+        // Cascade delete Dispatches linked to this SO
+        const qDisp = query(collection(db, 'dispatches'), where('salesOrderId', '==', soId));
+        const dispSnap = await getDocs(qDisp);
+        for (const dDoc of dispSnap.docs) {
+          await deleteDoc(doc(db, 'dispatches', dDoc.id)).catch(() => {});
+        }
+
+        // Cascade delete Invoices & Payments linked to this SO
+        const qInv = query(collection(db, 'invoices'), where('salesOrderId', '==', soId));
+        const invSnap = await getDocs(qInv);
+        for (const invDoc of invSnap.docs) {
+          const invId = invDoc.id;
+          const qPay = query(collection(db, 'payments'), where('invoiceId', '==', invId));
+          const paySnap = await getDocs(qPay);
+          for (const pDoc of paySnap.docs) {
+            await deleteDoc(doc(db, 'payments', pDoc.id)).catch(() => {});
+          }
+          await deleteDoc(doc(db, 'invoices', invId)).catch(() => {});
+        }
+
+        // Delete the sales order
+        await deleteDoc(doc(db, 'salesOrders', soId)).catch(() => {});
+      }
+    } catch (err) {
+      console.warn('Error cascade deleting sales orders/invoices for lead:', err);
+    }
+
+    // 3. Cascade delete all Follow-ups linked to this lead
+    try {
+      const qFollow = query(collection(db, 'follow_ups'), where('leadId', '==', leadId));
+      const followSnap = await getDocs(qFollow);
+      for (const fDoc of followSnap.docs) {
+        await deleteDoc(doc(db, 'follow_ups', fDoc.id)).catch(() => {});
+      }
+    } catch (err) {
+      console.warn('Error cascade deleting follow-ups for lead:', err);
+    }
+
+    await updateDoc(leadRef, {
+      isDeleted: true,
+      deletedAt: now,
+      deletedBy: currentUser.uid,
+      deletedByName: currentUser.name,
+      deletionReason: reason?.trim() || 'Moved to Recycle Bin by Administrator with all related records deleted',
+      quotationId: null,
+      quotationNumber: null,
+      salesOrderId: null,
+      salesOrderNumber: null,
+      updatedAt: now,
+    });
+
+    await auditService.logAction({
+      organizationId: leadData?.organizationId || 'org_videep_solar_main',
+      userId: currentUser.uid,
+      userName: currentUser.name,
+      userRole: currentUser.role || 'ADMIN',
+      action: 'LEAD_DELETE',
+      module: 'CRM',
+      recordId: leadId,
+      recordNumber: leadData?.leadNumber || leadId,
+      details: `Lead ${leadData?.leadNumber || leadId} (${leadData?.contactPerson || 'Unknown'}) moved to Recycle Bin with cascade deletion of related records by Admin`,
+      timestamp: now,
+    }).catch((err: unknown) => console.warn('Failed to write audit log for lead deletion:', err));
+  },
+
+  /**
+   * Restore Lead from Recycle Bin (Admin-only)
+   */
+  async restoreLead(
+    leadId: string,
+    currentUser: { uid: string; name: string; role?: string }
+  ): Promise<Lead> {
+    if (currentUser?.role !== 'ADMIN') {
+      throw new Error('Unauthorized: Only administrators with the ADMIN role can restore leads.');
+    }
+
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.restoreLead(leadId, currentUser);
+    }
+
+    const leadRef = doc(db, 'leads', leadId);
+    const snap = await getDoc(leadRef);
+    if (!snap.exists()) throw new Error('Lead not found in Recycle Bin');
+    const leadData = snap.data() as Lead;
+
+    const now = new Date().toISOString();
+    await updateDoc(leadRef, {
+      isDeleted: false,
+      restoredAt: now,
+      restoredBy: currentUser.uid,
+      restoredByName: currentUser.name,
+      updatedAt: now,
+    });
+
+    await auditService.logAction({
+      organizationId: leadData?.organizationId || 'org_videep_solar_main',
+      userId: currentUser.uid,
+      userName: currentUser.name,
+      userRole: currentUser.role || 'ADMIN',
+      action: 'LEAD_RESTORE',
+      module: 'CRM',
+      recordId: leadId,
+      recordNumber: leadData?.leadNumber || leadId,
+      details: `Lead ${leadData?.leadNumber || leadId} restored from Recycle Bin by Admin`,
+      timestamp: now,
+    }).catch((err: unknown) => console.warn('Failed to write audit log for lead restore:', err));
+
+    return { 
+      ...leadData, 
+      isDeleted: false, 
+      restoredAt: now, 
+      restoredBy: currentUser.uid, 
+      restoredByName: currentUser.name 
+    };
+  },
+
+  /**
+   * Permanently Delete Lead (Admin-only with cascade purge)
+   */
+  async permanentlyDeleteLead(
+    leadId: string,
+    currentUser: { uid: string; name: string; role?: string },
+    options?: { forceCascade?: boolean }
+  ): Promise<void> {
+    if (currentUser?.role !== 'ADMIN') {
+      throw new Error('Unauthorized: Only administrators with the ADMIN role can permanently delete leads.');
+    }
+
+    if (localTestStore.isTestModeActive()) {
+      const ok = localTestStore.permanentlyDeleteLead(leadId, currentUser, options);
+      if (!ok) throw new Error('Lead not found in local test store');
+      return;
+    }
+
+    const leadRef = doc(db, 'leads', leadId);
+    const snap = await getDoc(leadRef);
+    if (!snap.exists()) return;
+    const leadData = snap.data() as Lead;
+
+    // Financial transaction safeguard if not forcing cascade
+    if (!options?.forceCascade) {
+      if (leadData.salesOrderId) {
+        throw new Error('Cannot permanently delete lead: This lead has a confirmed Final Sales Order attached.');
+      }
+      const soSnap = await getDocs(query(collection(db, 'salesOrders'), where('leadId', '==', leadId)));
+      if (!soSnap.empty) {
+        throw new Error('Cannot permanently delete lead: A linked Sales Order exists for this lead.');
+      }
+    }
+
+    // Cascade delete any remaining related records: quotations, sales orders, invoices, payments, dispatches, follow-ups
+    try {
+      const qQuotes = query(collection(db, 'quotations'), where('leadId', '==', leadId));
+      const quotesSnap = await getDocs(qQuotes);
+      for (const qDoc of quotesSnap.docs) {
+        await deleteDoc(doc(db, 'quotations', qDoc.id)).catch(() => {});
+      }
+      if (leadData?.quotationId) {
+        await deleteDoc(doc(db, 'quotations', leadData.quotationId)).catch(() => {});
+      }
+    } catch {}
+
+    try {
+      const qSo = query(collection(db, 'salesOrders'), where('leadId', '==', leadId));
+      const soSnap = await getDocs(qSo);
+      const soDocs = [...soSnap.docs];
+      if (leadData?.salesOrderId && !soDocs.some(d => d.id === leadData.salesOrderId)) {
+        const singleSo = await getDoc(doc(db, 'salesOrders', leadData.salesOrderId)).catch(() => null);
+        if (singleSo && singleSo.exists()) soDocs.push(singleSo as any);
+      }
+      for (const soDoc of soDocs) {
+        const soId = soDoc.id;
+        const qDisp = query(collection(db, 'dispatches'), where('salesOrderId', '==', soId));
+        const dispSnap = await getDocs(qDisp);
+        for (const dDoc of dispSnap.docs) {
+          await deleteDoc(doc(db, 'dispatches', dDoc.id)).catch(() => {});
+        }
+        const qInv = query(collection(db, 'invoices'), where('salesOrderId', '==', soId));
+        const invSnap = await getDocs(qInv);
+        for (const invDoc of invSnap.docs) {
+          const invId = invDoc.id;
+          const qPay = query(collection(db, 'payments'), where('invoiceId', '==', invId));
+          const paySnap = await getDocs(qPay);
+          for (const pDoc of paySnap.docs) {
+            await deleteDoc(doc(db, 'payments', pDoc.id)).catch(() => {});
+          }
+          await deleteDoc(doc(db, 'invoices', invId)).catch(() => {});
+        }
+        await deleteDoc(doc(db, 'salesOrders', soId)).catch(() => {});
+      }
+    } catch {}
+
+    try {
+      const qFollow = query(collection(db, 'follow_ups'), where('leadId', '==', leadId));
+      const followSnap = await getDocs(qFollow);
+      for (const fDoc of followSnap.docs) {
+        await deleteDoc(doc(db, 'follow_ups', fDoc.id)).catch(() => {});
+      }
+    } catch {}
+
+    await deleteDoc(leadRef);
+
+    await auditService.logAction({
+      organizationId: leadData?.organizationId || 'org_videep_solar_main',
+      userId: currentUser.uid,
+      userName: currentUser.name,
+      userRole: currentUser.role || 'ADMIN',
+      action: 'LEAD_PERMANENT_DELETE',
+      module: 'CRM',
+      recordId: leadId,
+      recordNumber: leadData?.leadNumber || leadId,
+      details: `Lead ${leadData?.leadNumber || leadId} permanently deleted by Admin`,
+      timestamp: new Date().toISOString(),
+    }).catch((err: unknown) => console.warn('Failed to write audit log for permanent deletion:', err));
   },
 
   /**
@@ -716,12 +2015,14 @@ export const crmService = {
   },
 
   /**
-   * Add Remarks to Lead
+   * Add Remarks to Lead with Structured Sales Notes History & Automated Follow-up Scheduling
    */
   async addLeadRemarks(
     leadId: string, 
     remarks: string, 
-    user: { uid: string; name: string }
+    user: { uid: string; name: string },
+    followUpDate?: string,
+    noteItem?: any
   ): Promise<void> {
     const lead = await this.getLeadById(leadId);
     if (!lead) throw new Error('Lead not found');
@@ -731,15 +2032,54 @@ export const crmService = {
       ? `${lead.remarks}\n[${new Date().toLocaleDateString('en-IN')} - ${user.name}]: ${remarks}`
       : `[${new Date().toLocaleDateString('en-IN')} - ${user.name}]: ${remarks}`;
 
-    await updateDoc(doc(db, 'leads', leadId), {
+    const existingNotes = Array.isArray((lead as any).notes) ? (lead as any).notes : [];
+    const formattedNote = noteItem || {
+      id: `note_${Date.now()}`,
+      authorId: user.uid,
+      authorName: user.name,
+      authorRole: (user as any).role || 'Sales',
+      text: remarks,
+      createdAt: now,
+      followUpDate: followUpDate || undefined,
+    };
+    const updatedNotes = [formattedNote, ...existingNotes];
+
+    const updates: any = {
       remarks: updatedRemarks,
+      notes: updatedNotes,
       updatedAt: now,
-    });
+    };
+
+    if (followUpDate) {
+      updates.nextFollowUpDate = followUpDate;
+      try {
+        await this.createFollowUp({
+          organizationId: lead.organizationId,
+          leadId: lead.id,
+          leadName: lead.contactPerson || lead.name,
+          leadPhone: lead.phone,
+          leadCompany: lead.companyName,
+          scheduledAt: followUpDate,
+          type: 'Call',
+          remarks: `Follow-up reminder: ${remarks.slice(0, 100)}`,
+          assignedTo: user.uid,
+          assignedToName: user.name,
+        }, user);
+      } catch (fErr) {
+        console.warn('Could not auto-schedule follow-up:', fErr);
+      }
+    }
+
+    if (localTestStore.isTestModeActive()) {
+      localTestStore.updateLead(leadId, updates);
+    } else {
+      await updateDoc(doc(db, 'leads', leadId), sanitizeData(updates));
+    }
 
     await this.addLeadActivity(leadId, lead.organizationId, {
       type: 'REMARKS',
-      title: 'Remarks Added',
-      description: remarks,
+      title: followUpDate ? 'Remarks Added & Follow-up Scheduled' : 'Remarks Added',
+      description: followUpDate ? `${remarks} (Follow-up scheduled for ${followUpDate})` : remarks,
       performedBy: user.uid,
       performedByName: user.name,
     });
@@ -775,6 +2115,16 @@ export const crmService = {
       metadata: activityData.metadata,
       createdAt: now,
     };
+
+    if (localTestStore.isTestModeActive()) {
+      const localLead = localTestStore.getLead(leadId);
+      if (localLead) {
+        const currentActivities = localLead.activities || [];
+        const updated = [activity, ...currentActivities].slice(0, 30);
+        localTestStore.updateLead(leadId, { activities: updated });
+      }
+      return activity;
+    }
 
     // 1. Update Lead's embedded activity list (most recent 25 activities)
     try {
@@ -812,6 +2162,13 @@ export const crmService = {
     input: CreateFollowUpInput, 
     user: { uid: string; name: string }
   ): Promise<FollowUp> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.createFollowUp({
+        ...input,
+        createdBy: user.uid,
+      });
+    }
+
     const fuRef = doc(collection(db, 'followups'));
     const fuId = fuRef.id;
     const now = new Date().toISOString();
@@ -957,6 +2314,9 @@ export const crmService = {
    * Fetch all follow-ups for organization
    */
   async getFollowUps(organizationId: string): Promise<FollowUp[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getFollowUps();
+    }
     const fuRef = collection(db, 'followups');
     const q = query(fuRef, where('organizationId', '==', organizationId));
     const snap = await getDocs(q);
@@ -973,6 +2333,9 @@ export const crmService = {
    * Fetch all customers for organization
    */
   async getCustomers(organizationId: string): Promise<Customer[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getCustomers();
+    }
     const custRef = collection(db, 'customers');
     const q = query(custRef, where('organizationId', '==', organizationId));
     const snap = await getDocs(q);
@@ -1034,6 +2397,9 @@ export const crmService = {
    * Fetch opportunities for organization
    */
   async getOpportunities(organizationId: string): Promise<Opportunity[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getOpportunities();
+    }
     const oppRef = collection(db, 'opportunities');
     const q = query(oppRef, where('organizationId', '==', organizationId));
     const snap = await getDocs(q);
@@ -1107,5 +2473,147 @@ export const crmService = {
       lostLeads,
       conversionRate,
     };
+  },
+
+  /**
+   * Evaluate whether a deal (Sales Order) is eligible for closure & reconciliation.
+   */
+  async evaluateDealClosure(salesOrderId: string, organizationId: string): Promise<{
+    isEligible: boolean;
+    reason?: string;
+    salesOrder: SalesOrder | null;
+    invoices: Invoice[];
+    isFulfilled: boolean;
+    isSettled: boolean;
+  }> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.evaluateDealClosure(salesOrderId);
+    }
+
+    const soDoc = await getDoc(doc(db, 'salesOrders', salesOrderId));
+    if (!soDoc.exists()) {
+      return {
+        isEligible: false,
+        reason: `Sales Order ${salesOrderId} not found.`,
+        salesOrder: null,
+        invoices: [],
+        isFulfilled: false,
+        isSettled: false,
+      };
+    }
+    const so = { id: soDoc.id, ...soDoc.data() } as SalesOrder;
+
+    const invSnap = await getDocs(query(
+      collection(db, 'invoices'),
+      where('organizationId', '==', organizationId),
+      where('salesOrderId', '==', salesOrderId)
+    ));
+    const invoices = invSnap.docs.map(d => ({ id: d.id, ...d.data() } as Invoice)).filter(i => i.status !== 'CANCELLED');
+
+    const isFulfilled = so.status === 'DISPATCHED' || so.status === 'COMPLETED' || so.stockStatus === 'FULFILLED';
+    const isSettled = invoices.length > 0 && invoices.every(i => {
+      const outstanding = i.outstandingAmount ?? ((i.grandTotal || 0) - (i.paidAmount || 0));
+      return outstanding <= 0 || i.paymentStatus === 'PAID';
+    });
+
+    if (!isFulfilled && !isSettled) {
+      return { isEligible: false, reason: 'Order has not been fulfilled and invoices are not fully settled.', salesOrder: so, invoices, isFulfilled, isSettled };
+    }
+    if (!isFulfilled) {
+      return { isEligible: false, reason: 'Sales order items must be reserved, dispatched, and fulfilled before closing deal.', salesOrder: so, invoices, isFulfilled, isSettled };
+    }
+    if (!isSettled) {
+      return { isEligible: false, reason: 'All issued customer invoices must be fully settled and reconciled before closing deal.', salesOrder: so, invoices, isFulfilled, isSettled };
+    }
+
+    return { isEligible: true, salesOrder: so, invoices, isFulfilled: true, isSettled: true };
+  },
+
+  /**
+   * Complete deal closure and financial reconciliation with immutable audit trail.
+   */
+  async closeDeal(
+    salesOrderId: string,
+    organizationId: string,
+    user: { uid: string; name: string; role?: string },
+    options?: { isCancellation?: boolean; cancellationReason?: string }
+  ): Promise<{ salesOrder: SalesOrder; lead?: Lead; auditLog: AuditLog | null }> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.closeDeal({
+        salesOrderId,
+        organizationId,
+        user,
+        isCancellation: options?.isCancellation,
+        cancellationReason: options?.cancellationReason,
+      });
+    }
+
+    if (user.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot close or cancel official deals. Deal closure requires Admin or Management authorization.');
+    }
+
+    const soDoc = await getDoc(doc(db, 'salesOrders', salesOrderId));
+    if (!soDoc.exists()) throw new Error(`Sales Order ${salesOrderId} not found`);
+    const so = { id: soDoc.id, ...soDoc.data() } as SalesOrder;
+    const now = new Date().toISOString();
+
+    let updatedSo: SalesOrder;
+    let updatedLead: Lead | undefined;
+
+    if (options?.isCancellation) {
+      if (!options.cancellationReason) {
+        throw new Error('A structured cancellation reason is required to cancel a deal.');
+      }
+      await updateDoc(doc(db, 'salesOrders', salesOrderId), {
+        status: 'CANCELLED',
+        remarks: `Deal cancelled: ${options.cancellationReason}`,
+        updatedAt: now,
+      });
+      updatedSo = { ...so, status: 'CANCELLED', remarks: `Deal cancelled: ${options.cancellationReason}`, updatedAt: now };
+
+      if (so.leadId) {
+        await updateDoc(doc(db, 'leads', so.leadId), {
+          status: 'CLOSED',
+          lostReason: options.cancellationReason,
+          updatedAt: now,
+        });
+      }
+    } else {
+      const evalRes = await this.evaluateDealClosure(salesOrderId, organizationId);
+      if (!evalRes.isEligible) {
+        throw new Error(`Cannot close deal: ${evalRes.reason}`);
+      }
+
+      await updateDoc(doc(db, 'salesOrders', salesOrderId), {
+        status: 'COMPLETED',
+        remarks: 'Deal closed and reconciled. Fulfillment completed and invoices settled.',
+        updatedAt: now,
+      });
+      updatedSo = { ...so, status: 'COMPLETED', updatedAt: now };
+
+      if (so.leadId) {
+        await updateDoc(doc(db, 'leads', so.leadId), {
+          status: 'CLOSED',
+          updatedAt: now,
+        });
+      }
+    }
+
+    const auditLog = await auditService.logAction({
+      organizationId,
+      userId: user.uid,
+      userName: user.name,
+      userRole: user.role || 'ADMIN',
+      module: 'SALES',
+      action: options?.isCancellation ? 'DEAL_CANCELLED' : 'DEAL_CLOSED',
+      recordId: so.id,
+      recordNumber: so.salesOrderNumber,
+      timestamp: now,
+      details: options?.isCancellation
+        ? `Deal cancelled for SO ${so.salesOrderNumber}. Reason: ${options.cancellationReason}`
+        : `Deal closed and reconciled for SO ${so.salesOrderNumber}. All goods fulfilled and accounts settled.`,
+    });
+
+    return { salesOrder: updatedSo, lead: updatedLead, auditLog };
   }
 };

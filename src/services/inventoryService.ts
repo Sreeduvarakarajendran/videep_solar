@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { auditService } from './auditService';
+import { localTestStore } from './localTestStore';
 import type { 
   Product, 
   Category, 
@@ -139,6 +140,10 @@ export const inventoryService = {
   // =========================================================================
 
   async getLocations(organizationId: string): Promise<Location[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getLocations();
+    }
+
     const locRef = collection(db, 'locations');
     const q = query(locRef, where('organizationId', '==', organizationId));
     const snap = await getDocs(q);
@@ -342,6 +347,10 @@ export const inventoryService = {
   // =========================================================================
 
   async getProducts(organizationId: string): Promise<Product[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getProducts();
+    }
+
     const prodRef = collection(db, 'products');
     const q = query(prodRef, where('organizationId', '==', organizationId));
     const snap = await getDocs(q);
@@ -369,7 +378,7 @@ export const inventoryService = {
     const reorderLevel = Number(input.reorderLevel) || 10;
     const purchasePrice = Number(input.purchasePrice) || 0;
     const sellingPrice = Number(input.sellingPrice) || 0;
-    const taxRate = Number(input.taxRate) || 12;
+    const taxRate = Number(input.taxRate) || 18;
 
     const initialStock = Math.max(0, Number(input.initialStock) || 0);
 
@@ -663,8 +672,23 @@ export const inventoryService = {
    */
   async reserveStockForSalesOrder(
     input: ReserveStockInput, 
-    user: { uid: string; name: string }
+    user: { uid: string; name: string; role?: string }
   ): Promise<{ reservations: StockReservation[]; salesOrderStatus: string }> {
+    if (user?.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot reserve warehouse stock. Stock reservation is restricted to Inventory and Operations.');
+    }
+
+    if (localTestStore.isTestModeActive()) {
+      try {
+        return localTestStore.reserveStockForSalesOrder(input, user);
+      } catch (err: any) {
+        if (err.shortages) {
+          throw new ShortageError(err.message, err.shortages);
+        }
+        throw err;
+      }
+    }
+
     if (!input.items || input.items.length === 0) {
       throw new Error('No items specified for stock reservation.');
     }
@@ -911,9 +935,18 @@ export const inventoryService = {
    */
   async releaseStockReservation(
     salesOrderId: string, 
-    user: { uid: string; name: string },
+    user: { uid: string; name: string; role?: string },
     organizationId: string
   ): Promise<void> {
+    if (user?.role === 'SALES') {
+      throw new Error('Unauthorized: Sales representatives cannot release warehouse stock. Stock operations are restricted to Inventory and Operations.');
+    }
+
+    if (localTestStore.isTestModeActive()) {
+      localTestStore.releaseStockReservation(salesOrderId, user);
+      return;
+    }
+
     const resRef = collection(db, 'stockReservations');
     const q = query(
       resRef, 

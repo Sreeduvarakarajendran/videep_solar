@@ -9,6 +9,7 @@ import { SystemRole, PermissionKey, DEFAULT_ROLE_PERMISSIONS, UserProfile } from
 export const ROLE_EMAIL_PATTERNS = {
   ADMIN: /admin/i,
   SALES: /operation/i,
+  TELECALLING: /telecall|caller/i,
   TECHNICAL: /technical/i,
 } as const;
 
@@ -40,6 +41,15 @@ export function resolveRoleFromEmail(email: string): RoleResolutionResult {
       levelName: 'Technical Level',
       matchedPattern: 'technical',
       matchedRule: 'regex of "technical" in technical level',
+    };
+  }
+
+  if (ROLE_EMAIL_PATTERNS.TELECALLING.test(cleanEmail)) {
+    return {
+      role: 'TELECALLING',
+      levelName: 'Telecalling Level',
+      matchedPattern: 'telecall',
+      matchedRule: 'regex of "telecall" in email id are telecalling level',
     };
   }
 
@@ -157,6 +167,21 @@ export function getRoleActionsSummary(role: SystemRole): RoleActionsSummary {
           'Record NEFT, RTGS, UPI & Cheque Customer Payments (PAYMENT_CREATE)',
           'Track Customer Aging Outstanding & Overdue Follow-ups',
           'Export Tax & Financial Ledgers (REPORT_VIEW)',
+        ],
+      };
+
+    case 'TELECALLING':
+      return {
+        role: 'TELECALLING',
+        levelName: 'Telecalling Level',
+        categoryBadge: 'bg-purple-100 text-purple-800 border-purple-200',
+        description: 'Lead qualification, initial contact, Sales assignment or self-handling, and Final Sales Order creation.',
+        permissions: DEFAULT_ROLE_PERMISSIONS.TELECALLING,
+        allowedActions: [
+          'Contact Incoming Leads & Log Call Outcomes (TELECALLING_VIEW, TELECALLING_EDIT)',
+          'Assign Qualified Leads to Sales Representatives (LEAD_ASSIGN_SALES)',
+          'Execute Sales Workflow via Self-Handling on Assigned Leads',
+          'Create Final Sales Orders After Customer Approval (FINAL_SALES_ORDER_CREATE)',
         ],
       };
 

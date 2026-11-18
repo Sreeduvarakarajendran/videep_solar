@@ -102,6 +102,11 @@ export const SiteSurveyChecklistModal: React.FC<SiteSurveyChecklistModalProps> =
   const [walkWay, setWalkWay] = useState<'Yes' | 'No' | ''>('No');
   const [lightingArrestorPosition, setLightingArrestorPosition] = useState('');
   const [notes, setNotes] = useState('');
+  const [totalUnitsConsumed, setTotalUnitsConsumed] = useState('');
+  const [numberOfMonthsConsidered, setNumberOfMonthsConsidered] = useState('');
+  const [averageMonthlyConsumption, setAverageMonthlyConsumption] = useState('');
+  const [solarEligibilityStatus, setSolarEligibilityStatus] = useState('');
+  const [solarEligibilityRemarks, setSolarEligibilityRemarks] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -110,25 +115,32 @@ export const SiteSurveyChecklistModal: React.FC<SiteSurveyChecklistModalProps> =
     if (lead) {
       const existing = lead.siteSurveyChecklist;
       const salesForm = lead.salesOrderForm;
+      const pdfData = lead.serviceDetailsPdf?.extractedData;
 
       setDate(existing?.date || new Date().toISOString().split('T')[0]);
-      setLocation(existing?.location || lead.city || '');
-      setDistrict(existing?.district || lead.city || '');
+      setLocation(existing?.location || (pdfData?.section ? pdfData.section.replace(/^[0-9]+-/, '') : lead.city || ''));
+      setDistrict(existing?.district || (pdfData?.region ? pdfData.region.replace(/^[0-9]+-/, '') : lead.city || ''));
       setLatitude(existing?.latitude ? String(existing.latitude) : (lead.surveyDetails?.siteLatitude ? String(lead.surveyDetails.siteLatitude) : ''));
       setLongitude(existing?.longitude ? String(existing.longitude) : (lead.surveyDetails?.siteLongitude ? String(lead.surveyDetails.siteLongitude) : ''));
       setSurveyorName(existing?.surveyorName || lead.technicalEngineerName || currentUser.name || '');
-      setCustomerName(existing?.customerName || salesForm?.customerName || lead.contactPerson || lead.name || '');
+      setCustomerName(existing?.customerName || pdfData?.consumerName || salesForm?.customerName || lead.contactPerson || lead.name || '');
       setContactNumber(existing?.contactNumber || salesForm?.customerContactNumber || lead.phone || '');
-      setAddress(existing?.address || salesForm?.billingAddress || lead.address || '');
-      setBillingAddress(existing?.billingAddress || salesForm?.billingAddress || lead.address || '');
+      setAddress(existing?.address || pdfData?.serviceAddress || salesForm?.billingAddress || lead.address || '');
+      setBillingAddress(existing?.billingAddress || pdfData?.serviceAddress || salesForm?.billingAddress || lead.address || '');
       setMailId(existing?.mailId || lead.email || '');
-      setConsumerNo(existing?.consumerNo || salesForm?.tnebConsumerNumber || lead.discomDetails?.discomConsumerNumber || '');
+      setConsumerNo(existing?.consumerNo || pdfData?.consumerNumber || salesForm?.tnebConsumerNumber || lead.discomDetails?.discomConsumerNumber || '');
       setEbRegisteredMobileNo(existing?.ebRegisteredMobileNo || salesForm?.tnebRegisteredMobileNumber || lead.phone || '');
-      setSanctionedLoad(existing?.sanctionedLoad || salesForm?.ebSanctionedLoadAndPhase || (lead.discomDetails?.sanctionedLoadKw ? `${lead.discomDetails.sanctionedLoadKw} KW` : ''));
-      setExistingEbPhase(existing?.existingEbPhase || (salesForm?.ebSanctionedLoadAndPhase?.includes('3') ? '3 Phase' : 'Single Phase'));
-      setTariffCode(existing?.tariffCode || salesForm?.tariffCode || 'LA1A/ Domestic');
-      setCircle(existing?.circle || '');
-      setExistingEbName(existing?.existingEbName || salesForm?.tnebConsumerName || lead.contactPerson || '');
+      setSanctionedLoad(existing?.sanctionedLoad || pdfData?.sanctionedLoad || salesForm?.ebSanctionedLoadAndPhase || (lead.discomDetails?.sanctionedLoadKw ? `${lead.discomDetails.sanctionedLoadKw} KW` : ''));
+      setExistingEbPhase(existing?.existingEbPhase || (pdfData?.phase ? `${pdfData.phase} Phase` : (salesForm?.ebSanctionedLoadAndPhase?.includes('3') ? '3 Phase' : 'Single Phase')));
+      setTariffCode(existing?.tariffCode || pdfData?.tariffCode || salesForm?.tariffCode || 'LA1A/ Domestic');
+      setCircle(existing?.circle || pdfData?.circle || '');
+      setExistingEbName(existing?.existingEbName || pdfData?.consumerName || salesForm?.tnebConsumerName || lead.contactPerson || '');
+
+      setAverageMonthlyConsumption(existing?.averageMonthlyConsumption || (pdfData?.averageMonthlyConsumption ? String(pdfData.averageMonthlyConsumption) : ''));
+      setTotalUnitsConsumed(existing?.totalUnitsConsumed || (pdfData?.totalUnitsConsumed ? String(pdfData.totalUnitsConsumed) : ''));
+      setNumberOfMonthsConsidered(existing?.numberOfMonthsConsidered || (pdfData?.numberOfMonthsConsidered ? String(pdfData.numberOfMonthsConsidered) : ''));
+      setSolarEligibilityStatus(existing?.solarEligibilityStatus || pdfData?.solarEligibilityStatus || 'Pending Technical Verification');
+      setSolarEligibilityRemarks(existing?.solarEligibilityRemarks || pdfData?.eligibilityRemarks || '');
       setProposedPlantCapacity(existing?.proposedPlantCapacity || salesForm?.solarPlantCapacity || (lead.technicalConfig?.proposedCapacityKw ? `${lead.technicalConfig.proposedCapacityKw} kW` : ''));
       setNameTransfer(existing?.nameTransfer || 'No');
       setLoadEnhancement(existing?.loadEnhancement || 'No');
@@ -253,6 +265,14 @@ export const SiteSurveyChecklistModal: React.FC<SiteSurveyChecklistModalProps> =
         walkWay,
         lightingArrestorPosition: lightingArrestorPosition.trim(),
         notes: notes.trim(),
+
+        serviceDetailsPdfId: lead.serviceDetailsPdf?.id,
+        serviceDetailsPdfName: lead.serviceDetailsPdf?.fileName,
+        averageMonthlyConsumption: averageMonthlyConsumption.trim(),
+        totalUnitsConsumed: totalUnitsConsumed.trim(),
+        numberOfMonthsConsidered: numberOfMonthsConsidered.trim(),
+        solarEligibilityStatus: solarEligibilityStatus.trim(),
+        solarEligibilityRemarks: solarEligibilityRemarks.trim(),
       };
 
       const updatedLead = await crmService.saveSiteSurveyChecklist(
@@ -393,6 +413,96 @@ export const SiteSurveyChecklistModal: React.FC<SiteSurveyChecklistModalProps> =
           <div className="mx-6 mt-4 p-3 bg-rose-500/15 border border-rose-500/30 rounded-xl flex items-center gap-2 text-xs text-rose-300 shrink-0">
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
             <span>{errorMessage}</span>
+          </div>
+        )}
+
+        {/* EB PDF Connection & Consumption Banner */}
+        {lead.serviceDetailsPdf && (
+          <div className="mx-6 mt-3 p-3 bg-purple-50 border border-purple-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs shrink-0">
+            <div className="flex items-center gap-2">
+              <Zap className="h-4 w-4 text-purple-600 shrink-0" />
+              <div>
+                <span className="font-bold text-slate-900">
+                  Electricity Service PDF Attached: {lead.serviceDetailsPdf.fileName}
+                </span>
+                <span className="text-[11px] text-slate-600 block">
+                  Consumer: <span className="font-mono font-bold text-slate-800">{consumerNo || '—'}</span> • Sanctioned: <span className="font-semibold text-slate-800">{sanctionedLoad || '—'}</span> • Avg: <span className="font-bold text-purple-700">{averageMonthlyConsumption ? `${averageMonthlyConsumption} Units` : '—'}</span>
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                {solarEligibilityStatus || 'Pending Technical Verification'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Strictly Separated Dual Location Comparison Banner */}
+        {(lead.salesLocation || lead.salesPersonGps || lead.siteLocation || (latitude && longitude)) && (
+          <div className="mx-6 mt-3 grid grid-cols-1 md:grid-cols-2 gap-2 text-xs shrink-0">
+            <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl space-y-0.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-amber-950">1. Sales Person Location (Read-Only Reference)</span>
+                {(lead.salesLocation || lead.salesPersonGps) && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">
+                    {lead.salesLocation?.captureMethod || lead.salesPersonGps?.captureMethod || (lead.salesPersonGps?.isManual ? 'MANUAL' : 'GPS')}
+                  </span>
+                )}
+              </div>
+              {(lead.salesLocation || lead.salesPersonGps) ? (
+                <div className="text-[11px] text-slate-700 font-mono flex items-center justify-between gap-2">
+                  <span>
+                    {lead.salesLocation?.latitude ?? lead.salesPersonGps?.latitude}, {lead.salesLocation?.longitude ?? lead.salesPersonGps?.longitude}
+                  </span>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                      `${lead.salesLocation?.latitude ?? lead.salesPersonGps?.latitude},${lead.salesLocation?.longitude ?? lead.salesPersonGps?.longitude}`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 font-sans font-semibold hover:underline"
+                  >
+                    Map ↗
+                  </a>
+                </div>
+              ) : (
+                <span className="text-[11px] text-slate-500">Not captured by Sales Person</span>
+              )}
+            </div>
+
+            <div className="p-2.5 bg-purple-50 border border-purple-200 rounded-xl space-y-0.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-purple-950">2. Technical Site Survey Location (Actual Site)</span>
+                {(lead.siteLocation || (latitude && longitude)) && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold">
+                    {lead.siteLocation?.captureMethod || lead.siteSurveyChecklist?.captureMethod || 'GPS'}
+                  </span>
+                )}
+              </div>
+              {(lead.siteLocation || (latitude && longitude)) ? (
+                <div className="text-[11px] text-slate-700 font-mono flex items-center justify-between gap-2">
+                  <span>
+                    {lead.siteLocation?.latitude ?? latitude}, {lead.siteLocation?.longitude ?? longitude}
+                    {(lead.siteLocation?.accuracyMeters ?? lead.surveyDetails?.locationAccuracyMeters) !== undefined
+                      ? ` (±${lead.siteLocation?.accuracyMeters ?? lead.surveyDetails?.locationAccuracyMeters}m)`
+                      : ''}
+                  </span>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                      `${lead.siteLocation?.latitude ?? latitude},${lead.siteLocation?.longitude ?? longitude}`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-purple-700 font-sans font-semibold hover:underline"
+                  >
+                    Map ↗
+                  </a>
+                </div>
+              ) : (
+                <span className="text-[11px] text-slate-500">Pending Site Survey GPS capture</span>
+              )}
+            </div>
           </div>
         )}
 

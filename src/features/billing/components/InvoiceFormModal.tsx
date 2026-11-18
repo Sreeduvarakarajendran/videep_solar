@@ -102,11 +102,12 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
             productId: it.productId,
             productName: it.productName,
             description: soLineItem?.description || '',
-            hsnSacCode: soLineItem?.hsnSacCode || '85414300',
+            hsnSacCode: soLineItem?.hsnSacCode || '85413090',
+            unit: soLineItem?.unit || 'NOS',
             quantity: it.dispatchQuantity,
             unitPrice: soLineItem?.unitPrice || 0,
             discount: soLineItem?.discount || 0,
-            taxRate: soLineItem?.taxRate !== undefined ? soLineItem.taxRate : 12,
+            taxRate: soLineItem?.taxRate !== undefined ? soLineItem.taxRate : 18,
           };
         });
       } else {
@@ -114,11 +115,12 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
           productId: it.productId,
           productName: it.productName,
           description: it.description || '',
-          hsnSacCode: it.hsnSacCode || '85414300',
+          hsnSacCode: it.hsnSacCode || '85413090',
+          unit: it.unit || 'NOS',
           quantity: it.quantity,
           unitPrice: it.unitPrice,
           discount: it.discount || 0,
-          taxRate: it.taxRate !== undefined ? it.taxRate : 12,
+          taxRate: it.taxRate !== undefined ? it.taxRate : 18,
         }));
       }
 
@@ -135,6 +137,23 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
         customerPhone: activeOrder.customerPhone,
         customerEmail: activeOrder.customerEmail,
         billingAddress: activeOrder.deliveryAddress,
+        shippingAddress: activeOrder.deliveryAddress,
+        consigneeName: activeOrder.customerName,
+        consigneeAddress: activeOrder.deliveryAddress,
+        consigneeState: 'Tamil Nadu',
+        consigneeStateCode: '33',
+        consigneeGstin: activeOrder.customerGstin || 'URP',
+        despatchedThrough: activeDispatch?.transportDetails?.vehicleNumber 
+          ? `${activeDispatch.transportDetails.vehicleNumber} (${activeDispatch.transportDetails.transporterName || 'Road Transport'})` 
+          : 'TN44B0123 / Surface Road',
+        destination: typeof activeOrder.deliveryAddress === 'string' ? activeOrder.deliveryAddress.split(',')[0] : 'COVAI',
+        termsOfDelivery: 'Door Delivery / Site Unloading',
+        modeOfPayment: 'Bank Transfer / Immediate',
+        deliveryNote: activeDispatch?.dispatchNumber || 'DEL-NOTE-001',
+        buyersOrderNo: activeOrder.orderNumber || activeOrder.salesOrderNumber || '1',
+        buyersOrderDate: activeOrder.orderDate || invoiceDate,
+        despatchDocumentNo: activeDispatch?.dispatchNumber || 'DSP-DOC-001',
+        despatchDate: invoiceDate,
         invoiceDate,
         dueDate,
         isInterState,

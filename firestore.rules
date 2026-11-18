@@ -1,260 +1,39 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Core SaaS Multi-Tenant & RBAC Helper Functions
+
+    // Helper functions
     function isAuthenticated() {
       return request.auth != null;
     }
-    
-    // Retrieves orgId from custom claims or user profile document fallback
-    function getUserOrgId() {
-      return ('orgId' in request.auth.token && request.auth.token.orgId != null)
-        ? request.auth.token.orgId
-        : (exists(/databases/$(database)/documents/users/$(request.auth.uid))
-            ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.organizationId
-            : null);
-    }
-    
-    // Permission-based RBAC verification (claims or user profile document fallback)
-    function hasPermission(permission) {
-      return isAuthenticated() && (
-        ('permissions' in request.auth.token && permission in request.auth.token.permissions) || 
-        ('role' in request.auth.token && request.auth.token.role == 'ADMIN') ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN')
-      );
-    }
-    
-    // Multi-tenant boundary check: Existing document matches user org
-    function isTenantResource(rsc) {
-      return rsc == null || !('organizationId' in rsc.data) || rsc.data.organizationId == getUserOrgId();
-    }
-    
-    // Multi-tenant boundary check: Incoming document matches user org
-    function incomingMatchesTenant() {
-      return !('organizationId' in request.resource.data) || request.resource.data.organizationId == getUserOrgId();
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
-    // 1. Organizations Collection
-    match /organizations/{orgId} {
-      allow read: if isAuthenticated() && (getUserOrgId() == orgId || request.auth.token.role == 'ADMIN');
-      allow update: if isAuthenticated() && getUserOrgId() == orgId && hasPermission('SETTINGS_MANAGE');
-      allow create: if isAuthenticated(); // Permitted for initial tenant onboarding
-      allow delete: if false; // Immutable organization tenant records
+    function isSameTenant(orgId) {
+      return isAuthenticated() && getUserData().organizationId == orgId;
     }
 
-    // 2. Users Collection (User Profiles)
+    function hasRole(role) {
+      return isAuthenticated() && getUserData().role == role;
+    }
+
+    function hasAnyRole(roles) {
+      return isAuthenticated() && getUserData().role in roles;
+    }
+
+    // User profile records: users can access and write their own profile
     match /users/{userId} {
-      // User can read self, or any teammate in their organization if they have USER_MANAGE or CRM/REPORT access
-      allow read: if isAuthenticated() && (
-        request.auth.uid == userId || 
-        isTenantResource(resource)
-      );
-      // User can update their own profile, or admins/managers can manage users
-      allow write: if isAuthenticated() && (
-        request.auth.uid == userId || 
-        (incomingMatchesTenant() && hasPermission('USER_MANAGE'))
-      );
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && (request.auth.uid == userId || (resource != null && resource.data.organizationId == getUserData().organizationId));
     }
 
-    // 3. Roles Collection
-    match /roles/{roleId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow write: if isAuthenticated() && incomingMatchesTenant() && hasPermission('SETTINGS_MANAGE');
-    }
-
-    // 4. CRM: Leads & Follow-ups
-    match /leads/{leadId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('CRM_CREATE');
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && hasPermission('CRM_EDIT');
-      allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_DELETE');
-    }
-
-    match /followups/{followupId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('CRM_CREATE');
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && hasPermission('CRM_EDIT');
-      allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_DELETE');
-    }
-
-    match /leadImportBatches/{batchId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && (hasPermission('CRM_VIEW') || hasPermission('CRM_CREATE'));
-      allow create, update: if isAuthenticated() && incomingMatchesTenant() && hasPermission('CRM_CREATE');
-      allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('SETTINGS_MANAGE');
-    }
-
-    // 5. Customers
-    match /customers/{customerId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('CUSTOMER_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('CUSTOMER_CREATE');
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && hasPermission('CUSTOMER_EDIT');
-      allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('SETTINGS_MANAGE');
-    }
-
-    match /opportunities/{opportunityId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('CRM_CREATE');
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && hasPermission('CRM_EDIT');
-      allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_DELETE');
-    }
-
-    match /activities/{activityId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('CRM_CREATE') || hasPermission('CRM_EDIT'));
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && hasPermission('CRM_EDIT');
-      allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('CRM_DELETE');
-    }
-
-    // 6. Quotations
-    match /quotationTemplates/{templateId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow write: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('SETTINGS_MANAGE') || hasPermission('QUOTATION_CREATE'));
-    }
-
-    match /quotations/{quoteId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('QUOTATION_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('QUOTATION_CREATE');
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (
-        hasPermission('QUOTATION_EDIT') || hasPermission('QUOTATION_APPROVE')
-      );
-      allow delete: if false; // Quotations must be archived or superseded, never deleted
-    }
-
-    // 7. Sales Orders
-    match /salesOrders/{soId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && (
-        hasPermission('SALES_ORDER_VIEW') || hasPermission('QUOTATION_VIEW') || hasPermission('QUOTATION_CREATE')
-      );
-      allow create: if isAuthenticated() && incomingMatchesTenant() && (
-        hasPermission('SALES_ORDER_CREATE') || hasPermission('QUOTATION_CREATE')
-      );
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (
-        hasPermission('SALES_ORDER_CREATE') || hasPermission('QUOTATION_CREATE')
-      );
-      allow delete: if false;
-    }
-
-    // 8. Inventory & Products
-    match /categories/{categoryId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow create: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('INVENTORY_CREATE') || hasPermission('SETTINGS_MANAGE'));
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (hasPermission('INVENTORY_CREATE') || hasPermission('SETTINGS_MANAGE'));
-      allow delete: if isAuthenticated() && isTenantResource(resource) && hasPermission('SETTINGS_MANAGE');
-    }
-
-    match /locations/{locationId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow create: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('SETTINGS_MANAGE') || hasPermission('INVENTORY_CREATE'));
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (hasPermission('SETTINGS_MANAGE') || hasPermission('INVENTORY_CREATE'));
-      allow delete: if false;
-    }
-
-    match /products/{productId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow create: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('INVENTORY_CREATE') || hasPermission('INVENTORY_ADJUST'));
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (
-        hasPermission('INVENTORY_CREATE') || hasPermission('INVENTORY_ADJUST') || hasPermission('SALES_ORDER_CREATE')
-      );
-      allow delete: if false;
-    }
-
-    match /locationStock/{stockId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow create: if isAuthenticated() && incomingMatchesTenant();
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant();
-      allow delete: if false;
-    }
-
-    match /stock/{stockId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow create: if isAuthenticated() && incomingMatchesTenant();
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant();
-      allow delete: if false;
-    }
-
-    match /stockReservations/{reservationId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow create: if isAuthenticated() && incomingMatchesTenant();
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant();
-      allow delete: if false;
-    }
-
-    match /stockMovements/{movementId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow create: if isAuthenticated() && incomingMatchesTenant();
-      allow update, delete: if false; // Append-only stock ledger
-    }
-
-    match /stockTransfers/{transferId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow create: if isAuthenticated() && incomingMatchesTenant() && (hasPermission('INVENTORY_TRANSFER') || hasPermission('INVENTORY_ADJUST'));
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (hasPermission('INVENTORY_TRANSFER') || hasPermission('INVENTORY_ADJUST'));
-      allow delete: if false;
-    }
-
-    // 9. Dispatch & Logistics
-    match /dispatches/{dispatchId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow create, update: if isAuthenticated() && incomingMatchesTenant() && hasPermission('INVENTORY_TRANSFER');
-      allow delete: if false;
-    }
-
-    // 10. Billing, Invoices & Payments
-    match /invoices/{invId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('BILLING_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('BILLING_CREATE');
-      allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant() && (
-        hasPermission('BILLING_CREATE') || hasPermission('BILLING_CANCEL')
-      );
-      allow delete: if false; // Invoices are tax-immutable
-    }
-
-    match /payments/{payId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('PAYMENT_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('PAYMENT_CREATE');
-      allow update: if isAuthenticated() && isTenantResource(resource) && hasPermission('PAYMENT_CREATE');
-      allow delete: if false;
-    }
-
-    match /creditNotes/{noteId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('BILLING_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('BILLING_CANCEL');
-      allow update, delete: if false;
-    }
-
-    match /debitNotes/{noteId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('BILLING_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant() && hasPermission('BILLING_CREATE');
-      allow update, delete: if false;
-    }
-
-    // 11. Document Sequences (Atomic counters)
-    match /documentSequences/{seqId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    // 12. Audit Logs: Strictly append-only
-    match /auditLogs/{logId} {
-      allow read: if isAuthenticated() && isTenantResource(resource) && hasPermission('AUDIT_LOG_VIEW');
-      allow create: if isAuthenticated() && incomingMatchesTenant();
-      allow update, delete: if false; // Immutability guarantee
-    }
-
-    // 13. Notifications
-    match /notifications/{notificationId} {
-      allow read: if isAuthenticated() && isTenantResource(resource);
-      allow update: if isAuthenticated() && isTenantResource(resource) && (
-        resource.data.recipientUserId == request.auth.uid ||
-        resource.data.recipientUserId == 'ALL' ||
-        getUserData().role == 'ADMIN'
-      );
-      allow create: if isAuthenticated() && incomingMatchesTenant();
-      allow delete: if isAuthenticated() && isTenantResource(resource) && (
-        resource.data.recipientUserId == request.auth.uid ||
-        getUserData().role == 'ADMIN'
-      );
+    // Tenant-isolated collections
+    match /{collectionName}/{docId} {
+      allow read, write: if isAuthenticated() && 
+        (resource == null || resource.data.organizationId == getUserData().organizationId) &&
+        (request.resource == null || request.resource.data.organizationId == getUserData().organizationId);
     }
   }
 }

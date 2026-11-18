@@ -3,17 +3,22 @@ import {
   X, 
   Plus, 
   Trash2, 
-  Calculator, 
   Sparkles, 
   Eye, 
   Check, 
   ShieldCheck, 
-  AlertCircle
+  AlertCircle,
+  AlertTriangle,
+  Boxes,
+  Send,
+  Zap,
+  Info
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { quotationService, CreateQuotationInput } from '@/services/quotationService';
 import { crmService } from '@/services/crmService';
-import { Customer, Opportunity, Lead, Quotation, QuotationTemplate } from '@/types';
+import { inventoryService } from '@/services/inventoryService';
+import { Customer, Opportunity, Lead, Quotation, QuotationTemplate, Product, QuotationStatus, Page3ProductDetails } from '@/types';
 import { calculateQuotation, validateQuotationCalculation } from '@/lib/quotationCalculator';
 import { formatCurrencyINR } from '@/lib/utils';
 import { QuotationPreviewModal } from './QuotationPreviewModal';
@@ -40,52 +45,95 @@ interface EditableLineItem {
   taxRate: number;
 }
 
-const SOLAR_ITEM_PRESETS = [
+// Official 10-Item Proposal BOM Presets from Attached Page 3 Template
+const TEMPLATE_10_BOM_PRESETS = [
   {
-    name: 'Tier-1 Mono PERC Solar PV Modules (550Wp)',
-    description: 'High-efficiency Half-Cut Bifacial/Mono PERC Modules, 144 Cells, IP68 Junction Box, 25-Year Warranty',
+    name: 'Solar Modules (620 Wp DCR TOPCon Bifacial)',
+    description: 'Adani / Waaree / Vikram - DCR 620 Wp TOPCon Bifacial Panel (Goldi / Adani / as per availability)',
     hsn: '85414300',
-    unitPrice: 13750,
+    unitPrice: 16500,
+    quantity: 7,
     unit: 'Nos',
-    taxRate: 12,
-  },
-  {
-    name: 'Grid-Tied Solar Inverter (10kW 3-Phase)',
-    description: 'Dual MPPT, 98.6% Max Efficiency, Built-in SPD & DC Isolator, Wi-Fi Remote Monitoring, 5-Year Warranty',
-    hsn: '85044090',
-    unitPrice: 65000,
-    unit: 'Nos',
-    taxRate: 12,
-  },
-  {
-    name: 'HDG Module Mounting Structure (Wind Spec 150 km/h)',
-    description: 'Hot-Dip Galvanized 80-Micron Cold Formed Steel with SS304 Fasteners and Wind Deflectors',
-    hsn: '73089090',
-    unitPrice: 3200,
-    unit: 'Sets',
     taxRate: 18,
   },
   {
-    name: 'BOS Kit (DC/ACDB, 4/6 sq.mm Solar Cables, Earthing)',
-    description: 'IP65 Polycarbonate Enclosures, Type-II SPDs, Copper Earthing Electrodes & Chemical Compounds',
+    name: 'Solar Inverter (On-Grid 5kW)',
+    description: 'Deye / Luminous - 5 kW On-Grid Inverter (Deye / Luminous / as per availability)',
+    hsn: '85044090',
+    unitPrice: 58000,
+    quantity: 1,
+    unit: 'Nos',
+    taxRate: 18,
+  },
+  {
+    name: 'AC Distribution Box with SPD (ACDB)',
+    description: 'Havells / L&T - 5 kW AC Distribution Box with SPD',
     hsn: '85371000',
-    unitPrice: 28000,
+    unitPrice: 7500,
+    quantity: 1,
+    unit: 'No',
+    taxRate: 18,
+  },
+  {
+    name: 'DC Distribution Box (DCDB)',
+    description: 'Havells / L&T - DC Distribution Box with SPD',
+    hsn: '85371000',
+    unitPrice: 8200,
+    quantity: 1,
+    unit: 'No',
+    taxRate: 18,
+  },
+  {
+    name: 'Lightning Arrester',
+    description: 'Havells / L&T - 5 Spike Copper Bonded Lightning Arrester',
+    hsn: '85354030',
+    unitPrice: 8168,
+    quantity: 1,
+    unit: 'No',
+    taxRate: 18,
+  },
+  {
+    name: 'AC Cable and DC Cable (6 sqmm)',
+    description: 'Copper multi-strand UV protected 6 sqmm solar DC cables and AC grid cable',
+    hsn: '85444990',
+    unitPrice: 9500,
+    quantity: 1,
     unit: 'Lot',
     taxRate: 18,
   },
   {
-    name: 'Turnkey Solar EPC & DISCOM Net-Metering Liaison',
-    description: 'Complete Engineering, Roof Structural Audit, CEIG Inspection, Testing & DISCOM Grid Synchronization',
-    hsn: '995423',
-    unitPrice: 45000,
-    unit: 'Job',
+    name: 'Mounting Structure (GI Only)',
+    description: 'JSW / Tata Steel - GI Mounting Structure (for rooftop / as per site condition)',
+    hsn: '73089090',
+    unitPrice: 22000,
+    quantity: 1,
+    unit: 'Set',
     taxRate: 18,
   },
   {
-    name: 'Solar Hybrid Storage Battery (LiFePO4 5.12kWh 48V 100Ah)',
-    description: 'Lithium Iron Phosphate Smart BMS Battery, 6000+ Cycles @ 80% DoD, 10-Year Life Design',
-    hsn: '85076000',
-    unitPrice: 115000,
+    name: 'MC4 Connector (Stäubli)',
+    description: 'Original Stäubli MC4 Connectors with IP68 weatherproof sealing',
+    hsn: '85366990',
+    unitPrice: 1200,
+    quantity: 4,
+    unit: 'Pair',
+    taxRate: 18,
+  },
+  {
+    name: 'Solar Electrical Accessories',
+    description: 'Cable ties, conduits, lugs, glands, warning labels, and fasteners',
+    hsn: '85389000',
+    unitPrice: 4500,
+    quantity: 1,
+    unit: 'Lot',
+    taxRate: 18,
+  },
+  {
+    name: 'Earthing Rod and Chemical Compound',
+    description: 'Chemical earthing electrode rods with bentonite backfill compound',
+    hsn: '85359090',
+    unitPrice: 4200,
+    quantity: 3,
     unit: 'Nos',
     taxRate: 18,
   },
@@ -101,17 +149,16 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
   initialCustomer,
 }) => {
   const { user, profile } = useAuthStore();
-  const orgId = profile?.organizationId || 'org_videep_default';
+  const orgId = initialLead?.organizationId || initialCustomer?.organizationId || profile?.organizationId || 'org_videep_solar_main';
 
-  // Templates
+  // Loaded metadata
   const [templates, setTemplates] = useState<QuotationTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
-  
-  // CRM Data for pickers
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
+  const [_opportunities, setOpportunities] = useState<Opportunity[]>([]);
+  const [inventoryProducts, setInventoryProducts] = useState<Product[]>([]);
 
-  // Form State
+  // Customer & CRM Form State
   const [customerId, setCustomerId] = useState<string>('');
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
@@ -130,29 +177,19 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [termsAndConditions, setTermsAndConditions] = useState<string>('');
 
+  // Five-Page Template Dynamic Specifications
+  const [plantSize, setPlantSize] = useState<string>('4.3 kW');
+  const [solarType, setSolarType] = useState<string>('On-Grid Subsidy Solar Power Plant');
+  const [structureType, setStructureType] = useState<string>('GI Mounting Structure');
+  const [phase, setPhase] = useState<string>('3 Phase, 10 KW');
+  const [town, setTown] = useState<string>('Coimbatore, Tamil Nadu');
+  const [consumerNumber, setConsumerNumber] = useState<string>('095780101519');
+  const [ebCharge, setEbCharge] = useState<number | string>(0);
+  const [nationalSubsidy, setNationalSubsidy] = useState<number | string>(78000);
+  const [stateSubsidy, setStateSubsidy] = useState<number | string>(22000);
+
   // Line Items
-  const [items, setItems] = useState<EditableLineItem[]>([
-    {
-      id: 'item_1',
-      productName: 'Tier-1 Mono PERC Solar PV Modules (550Wp)',
-      description: 'High-efficiency Half-Cut Bifacial/Mono PERC Modules, 144 Cells, IP68 Junction Box',
-      hsnSacCode: '85414300',
-      quantity: 18,
-      unitPrice: 13750,
-      discount: 0,
-      taxRate: 13.8, // Composite EPC GST
-    },
-    {
-      id: 'item_2',
-      productName: 'Grid-Tied Solar Inverter (10kW 3-Phase)',
-      description: 'Dual MPPT, 98.6% Max Efficiency, Built-in SPD & DC Isolator, Wi-Fi Monitoring',
-      hsnSacCode: '85044090',
-      quantity: 1,
-      unitPrice: 65000,
-      discount: 5,
-      taxRate: 13.8,
-    },
-  ]);
+  const [items, setItems] = useState<EditableLineItem[]>([]);
 
   // Live calculation
   const [calcResult, setCalcResult] = useState<ReturnType<typeof calculateQuotation>>({
@@ -168,21 +205,57 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [previewQuotation, setPreviewQuotation] = useState<Quotation | null>(null);
 
+  // Page 3 Product Details (Solar Modules & Inverter Specifications)
+  const [moduleName, setModuleName] = useState('Solar Modules');
+  const [moduleBrand, setModuleBrand] = useState('Adani / Waaree / Vikram');
+  const [moduleModel, setModuleModel] = useState('DCR TOPCon Bifacial');
+  const [moduleWattage, setModuleWattage] = useState('620 Wp');
+  const [moduleQuantity, setModuleQuantity] = useState<number | string>(7);
+  const [moduleSpecs, setModuleSpecs] = useState('Adani / Waaree / Vikram - DCR 620 Wp TOPCon Bifacial Panel (Goldi / Adani / as per availability)');
+
+  const [inverterName, setInverterName] = useState('Solar Inverter');
+  const [inverterBrand, setInverterBrand] = useState('Deye / Luminous');
+  const [inverterModel, setInverterModel] = useState('On-Grid Inverter');
+  const [inverterCapacity, setInverterCapacity] = useState('5 kW');
+  const [inverterQuantity, setInverterQuantity] = useState<number | string>(1);
+  const [inverterSpecs, setInverterSpecs] = useState('Deye / Luminous - 5 kW On-Grid Inverter (Deye / Luminous / as per availability)');
+
+  const getCompiledPage3ProductDetails = (): Page3ProductDetails => ({
+    solarModules: {
+      productName: moduleName.trim() || 'Solar Modules',
+      brand: moduleBrand.trim() || 'Adani / Waaree / Vikram',
+      model: moduleModel.trim() || 'DCR TOPCon Bifacial',
+      wattage: moduleWattage.trim() || '620 Wp',
+      quantity: Number(moduleQuantity) || 7,
+      specifications: moduleSpecs.trim() || `${moduleBrand} - ${moduleModel} ${moduleWattage}`,
+    },
+    solarInverter: {
+      productName: inverterName.trim() || 'Solar Inverter',
+      brand: inverterBrand.trim() || 'Deye / Luminous',
+      model: inverterModel.trim() || 'On-Grid Inverter',
+      capacity: inverterCapacity.trim() || '5 kW',
+      quantity: Number(inverterQuantity) || 1,
+      specifications: inverterSpecs.trim() || `${inverterBrand} - ${inverterCapacity} ${inverterModel}`,
+    },
+  });
+
   // Load CRM data & Templates on open
   useEffect(() => {
     if (!isOpen) return;
 
     const loadInitialData = async () => {
       try {
-        const [loadedTemplates, loadedCustomers, loadedOpps] = await Promise.all([
+        const [loadedTemplates, loadedCustomers, loadedOpps, loadedProds] = await Promise.all([
           quotationService.getTemplates(orgId),
-          crmService.getCustomers(orgId),
-          crmService.getOpportunities(orgId),
+          crmService.getCustomers(orgId).catch(() => []),
+          crmService.getOpportunities(orgId).catch(() => []),
+          inventoryService.getProducts(orgId).catch(() => []),
         ]);
 
         setTemplates(loadedTemplates);
         setCustomers(loadedCustomers);
         setOpportunities(loadedOpps);
+        setInventoryProducts(loadedProds);
 
         const activeTmpl = loadedTemplates.find(t => t.isDefault && t.isActive) || loadedTemplates[0];
         if (activeTmpl && !selectedTemplateId) {
@@ -208,6 +281,36 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
           setTermsAndConditions(quotationToEdit.termsAndConditions || '');
           setSelectedTemplateId(quotationToEdit.templateId || activeTmpl?.id || '');
 
+          // Template dynamic fields
+          setPlantSize(quotationToEdit.plantSize || '4.3 kW');
+          setSolarType(quotationToEdit.solarType || 'On-Grid Subsidy Solar Power Plant');
+          setStructureType(quotationToEdit.structureType || 'GI Mounting Structure');
+          setPhase(quotationToEdit.phase || '3 Phase, 10 KW');
+          setTown(quotationToEdit.town || quotationToEdit.customerAddress || 'Coimbatore, Tamil Nadu');
+          setConsumerNumber(quotationToEdit.consumerNumber || '095780101519');
+          setEbCharge(quotationToEdit.ebCharge || 0);
+          setNationalSubsidy(quotationToEdit.nationalSubsidy !== undefined ? quotationToEdit.nationalSubsidy : 78000);
+          setStateSubsidy(quotationToEdit.stateSubsidy !== undefined ? quotationToEdit.stateSubsidy : 22000);
+
+          if (quotationToEdit.page3ProductDetails?.solarModules) {
+            const m = quotationToEdit.page3ProductDetails.solarModules;
+            if (m.productName) setModuleName(m.productName);
+            if (m.brand) setModuleBrand(m.brand);
+            if (m.model) setModuleModel(m.model);
+            if (m.wattage) setModuleWattage(m.wattage);
+            if (m.quantity !== undefined) setModuleQuantity(m.quantity);
+            if (m.specifications) setModuleSpecs(m.specifications);
+          }
+          if (quotationToEdit.page3ProductDetails?.solarInverter) {
+            const inv = quotationToEdit.page3ProductDetails.solarInverter;
+            if (inv.productName) setInverterName(inv.productName);
+            if (inv.brand) setInverterBrand(inv.brand);
+            if (inv.model) setInverterModel(inv.model);
+            if (inv.capacity) setInverterCapacity(inv.capacity);
+            if (inv.quantity !== undefined) setInverterQuantity(inv.quantity);
+            if (inv.specifications) setInverterSpecs(inv.specifications);
+          }
+
           setItems(quotationToEdit.items.map(it => ({
             id: it.id || String(Math.random()),
             productId: it.productId,
@@ -224,9 +327,8 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
           const defaultDays = activeTmpl?.defaultValidityDays || 15;
           const validDate = new Date(Date.now() + defaultDays * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
           setValidUntil(validDate);
-          setAssignedSalespersonName(user?.displayName || 'Videep Sales Rep');
+          setAssignedSalespersonName(user?.displayName || 'Videep Technical Engineer');
 
-          // Terms from template
           if (activeTmpl) {
             const allTerms = [
               ...activeTmpl.defaultTerms.map((t, idx) => `${idx + 1}. ${t}`),
@@ -244,15 +346,44 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
             setCustomerName(initialOpportunity.customerName);
             setCustomerId(initialOpportunity.customerId || '');
           } else if (initialLead) {
+            const soForm = initialLead.salesOrderForm;
+            const survey = initialLead.siteSurveyChecklist;
+
             setLeadId(initialLead.id);
             setLeadNumber(initialLead.leadNumber);
-            setCustomerName(initialLead.companyName || initialLead.contactPerson);
-            setCustomerPhone(initialLead.phone);
-            setCustomerEmail(initialLead.email || '');
-            setCustomerAddress(`${initialLead.address || ''}, ${initialLead.city || ''}, ${initialLead.state || ''}`);
+            setCustomerId(initialLead.customerId || (initialLead.id ? `cust_${initialLead.id}` : ''));
+            setCustomerName(soForm?.customerName || initialLead.companyName || initialLead.contactPerson);
+            setCustomerPhone(soForm?.customerContactNumber || initialLead.phone);
+            setCustomerEmail(survey?.mailId || initialLead.email || '');
+            setCustomerAddress(survey?.address || soForm?.billingAddress || initialLead.address || '');
+            setTown(initialLead.city || survey?.location || survey?.district || 'Coimbatore, Tamil Nadu');
+            setConsumerNumber(survey?.consumerNo || soForm?.tnebConsumerNumber || initialLead.ebBill || initialLead.discomDetails?.discomConsumerNumber || '095780101519');
+            setPlantSize(survey?.proposedPlantCapacity || soForm?.solarPlantCapacity || (initialLead.capacityKw ? `${initialLead.capacityKw} kW` : '4.3 kW'));
+            setStructureType(survey?.structureMaterialType || soForm?.structureRoofTop || 'GI Mounting Structure');
+            setPhase(survey?.existingEbPhase || soForm?.ebSanctionedLoadAndPhase || '3 Phase, 10 KW');
+
+            if (soForm?.subsidy) {
+              const digits = parseInt(soForm.subsidy.replace(/\D/g, ''), 10);
+              if (!isNaN(digits) && digits > 0) {
+                setNationalSubsidy(Math.min(78000, digits));
+                setStateSubsidy(Math.max(0, digits - 78000));
+              }
+            }
           }
+
+          // Default to the 10 official template presets
+          setItems(TEMPLATE_10_BOM_PRESETS.map((p, i) => ({
+            id: `item_preset_${i}_${Date.now()}`,
+            productName: p.name,
+            description: p.description,
+            hsnSacCode: p.hsn,
+            quantity: p.quantity,
+            unitPrice: p.unitPrice,
+            discount: 0,
+            taxRate: p.taxRate,
+          })));
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('Failed to load quotation form dependencies:', err);
       }
     };
@@ -265,24 +396,6 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
     const calc = calculateQuotation(items);
     setCalcResult(calc);
   }, [items]);
-
-  const handleTemplateChange = (templateId: string) => {
-    setSelectedTemplateId(templateId);
-    const tmpl = templates.find(t => t.id === templateId);
-    if (tmpl) {
-      const allTerms = [
-        ...tmpl.defaultTerms.map((t, idx) => `${idx + 1}. ${t}`),
-        ...tmpl.defaultConditions.map((c) => `• ${c}`),
-      ].join('\n');
-      setTermsAndConditions(allTerms);
-
-      // Optionally update tax rate for items if standard
-      setItems(prev => prev.map(it => ({
-        ...it,
-        taxRate: tmpl.defaultTaxRate || it.taxRate,
-      })));
-    }
-  };
 
   const handleCustomerSelect = (custId: string, customList?: Customer[]) => {
     setCustomerId(custId);
@@ -303,19 +416,30 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
     }
   };
 
-  const handleOpportunitySelect = (oppId: string) => {
-    setOpportunityId(oppId);
-    const found = opportunities.find(o => o.id === oppId);
-    if (found) {
-      setOpportunityNumber(found.opportunityNumber);
-      if (found.customerId) {
-        handleCustomerSelect(found.customerId);
-      }
-    }
+  // Stock check helper
+  const getStockStatus = (item: EditableLineItem) => {
+    if (inventoryProducts.length === 0) return { inInventory: false, available: 0, isShortage: false };
+    const query = item.productName.toLowerCase();
+    const match = inventoryProducts.find(p => 
+      (item.productId && p.id === item.productId) ||
+      p.name.toLowerCase() === query ||
+      p.name.toLowerCase().includes(query) ||
+      query.includes(p.name.toLowerCase())
+    );
+    if (!match) return { inInventory: false, available: 0, isShortage: false };
+    const available = match.totalAvailableStock ?? (match.totalPhysicalStock - match.totalReservedStock);
+    const isShortage = available < item.quantity;
+    return {
+      inInventory: true,
+      available,
+      isShortage,
+      shortageQty: isShortage ? item.quantity - available : 0,
+      matchName: match.name,
+    };
   };
 
   const addItemRow = () => {
-    const defaultTax = templates.find(t => t.id === selectedTemplateId)?.defaultTaxRate || 13.8;
+    const defaultTax = templates.find(t => t.id === selectedTemplateId)?.defaultTaxRate || 18;
     const newItem: EditableLineItem = {
       id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
       productName: '',
@@ -329,13 +453,13 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
     setItems(prev => [...prev, newItem]);
   };
 
-  const addPresetItem = (preset: typeof SOLAR_ITEM_PRESETS[0]) => {
+  const addPresetItem = (preset: typeof TEMPLATE_10_BOM_PRESETS[0]) => {
     const newItem: EditableLineItem = {
       id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
       productName: preset.name,
       description: preset.description,
       hsnSacCode: preset.hsn,
-      quantity: 1,
+      quantity: preset.quantity,
       unitPrice: preset.unitPrice,
       discount: 0,
       taxRate: preset.taxRate,
@@ -343,64 +467,76 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
     setItems(prev => [...prev, newItem]);
   };
 
+  const loadAll10TemplatePresets = () => {
+    setItems(TEMPLATE_10_BOM_PRESETS.map((p, i) => ({
+      id: `item_preset_${i}_${Date.now()}`,
+      productName: p.name,
+      description: p.description,
+      hsnSacCode: p.hsn,
+      quantity: p.quantity,
+      unitPrice: p.unitPrice,
+      discount: 0,
+      taxRate: p.taxRate,
+    })));
+  };
+
   const updateItemRow = (id: string, updates: Partial<EditableLineItem>) => {
-    setItems(prev => prev.map(it => it.id === id ? { ...it, ...updates } : it));
+    setItems(prev => prev.map(item => (item.id === id ? { ...item, ...updates } : item)));
   };
 
   const removeItemRow = (id: string) => {
-    if (items.length <= 1) {
-      setError('Quotation must contain at least one line item.');
-      return;
-    }
-    setError(null);
-    setItems(prev => prev.filter(it => it.id !== id));
+    setItems(prev => prev.filter(item => item.id !== id));
   };
 
-  // Preview construction
   const handleOpenLivePreview = () => {
-    if (!customerName.trim()) {
-      setError('Please provide a Customer Name before previewing.');
-      return;
-    }
-
-    const previewObj: Quotation = {
-      id: quotationToEdit?.id || 'quote_preview_temp',
+    const mockQuote: Quotation = {
+      id: quotationToEdit?.id || 'preview_quotation',
       organizationId: orgId,
-      quotationNumber: quotationToEdit?.quotationNumber || 'QT-PREVIEW-DRAFT',
+      quotationNumber: quotationToEdit?.quotationNumber || 'QT-DRAFT-PREVIEW',
       templateId: selectedTemplateId,
-      customerId: customerId || 'cust_temp',
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      customerEmail: customerEmail.trim() || undefined,
-      customerAddress: customerAddress.trim() || undefined,
-      customerGstin: customerGstin.trim() || undefined,
-      customerPan: customerPan.trim() || undefined,
-      opportunityId: opportunityId || undefined,
-      opportunityNumber: opportunityNumber || undefined,
-      leadId: leadId || undefined,
-      leadNumber: leadNumber || undefined,
-      assignedSalespersonId: user?.uid || 'user_1',
-      assignedSalespersonName: assignedSalespersonName.trim() || 'Videep Solar Engineer',
-      validUntil: validUntil || new Date().toISOString().split('T')[0],
+      customerId: customerId || 'cust_preview',
+      customerName: customerName || 'Sample Customer',
+      customerPhone: customerPhone || '+91 99244 01055',
+      customerEmail: customerEmail || 'customer@example.com',
+      customerAddress: customerAddress || 'Saravanampatti, Coimbatore',
+      town,
+      consumerNumber,
+      plantSize,
+      solarType,
+      structureType,
+      phase,
+      nationalSubsidy: Number(nationalSubsidy) || 0,
+      stateSubsidy: Number(stateSubsidy) || 0,
+      ebCharge: Number(ebCharge) || 0,
+      netCost: Math.max(0, calcResult.grandTotal - ((Number(nationalSubsidy) || 0) + (Number(stateSubsidy) || 0))),
+      customerGstin,
+      customerPan,
+      opportunityId,
+      opportunityNumber,
+      leadId,
+      leadNumber,
+      assignedSalespersonId: user?.uid || 'usr_eng',
+      assignedSalespersonName: assignedSalespersonName || 'Technical Engineer',
+      validUntil,
+      page3ProductDetails: getCompiledPage3ProductDetails(),
       items: calcResult.items,
       subtotal: calcResult.subtotal,
       totalDiscount: calcResult.totalDiscount,
       taxableAmount: calcResult.taxableAmount,
       totalTax: calcResult.totalTax,
       grandTotal: calcResult.grandTotal,
-      termsAndConditions: termsAndConditions.trim(),
-      notes: notes.trim() || undefined,
+      termsAndConditions,
+      notes,
       status: quotationToEdit?.status || 'DRAFT',
+      version: quotationToEdit?.version || 1,
       createdAt: quotationToEdit?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      createdBy: user?.uid || 'user_1',
+      createdBy: user?.uid || 'usr_eng',
     };
-
-    setPreviewQuotation(previewObj);
+    setPreviewQuotation(mockQuote);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSave = async (targetStatus: QuotationStatus = 'DRAFT') => {
     setError(null);
 
     if (!customerName.trim()) {
@@ -424,10 +560,6 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
         setError(`Quantity for "${item.productName}" must be greater than zero.`);
         return;
       }
-      if (item.unitPrice < 0) {
-        setError(`Unit price for "${item.productName}" cannot be negative.`);
-        return;
-      }
     }
 
     // Mathematical Invariant Enforcement
@@ -447,6 +579,16 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
 
     setSaving(true);
     try {
+      const parsedNatSubsidy = Number(nationalSubsidy) || 0;
+      const parsedStateSubsidy = Number(stateSubsidy) || 0;
+      const parsedEbCharge = Number(ebCharge) || 0;
+      const calculatedNetCost = Math.max(0, calcResult.grandTotal - (parsedNatSubsidy + parsedStateSubsidy));
+
+      const isApprovedEdit = quotationToEdit?.status === 'APPROVED';
+      const effectiveTargetStatus: QuotationStatus = isApprovedEdit 
+        ? (profile?.role === 'ADMIN' ? targetStatus : 'PENDING_ADMIN_APPROVAL')
+        : targetStatus;
+
       if (quotationToEdit) {
         const updated = await quotationService.updateQuotation(
           quotationToEdit.id,
@@ -460,11 +602,23 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
             customerPan: customerPan.trim() || undefined,
             assignedSalespersonName: assignedSalespersonName.trim(),
             validUntil,
+            town: town.trim(),
+            consumerNumber: consumerNumber.trim(),
+            plantSize: plantSize.trim(),
+            solarType: solarType.trim(),
+            structureType: structureType.trim(),
+            phase: phase.trim(),
+            nationalSubsidy: parsedNatSubsidy,
+            stateSubsidy: parsedStateSubsidy,
+            ebCharge: parsedEbCharge,
+            netCost: calculatedNetCost,
+            status: effectiveTargetStatus,
+            page3ProductDetails: getCompiledPage3ProductDetails(),
             items: calcResult.items,
             termsAndConditions,
             notes: notes.trim() || undefined,
           },
-          { uid: user?.uid || 'user_1', name: user?.displayName || 'User' }
+          { uid: user?.uid || 'usr_eng', name: user?.displayName || 'Technical Engineer' }
         );
         onSuccess(updated);
         onClose();
@@ -472,21 +626,33 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
         const input: CreateQuotationInput = {
           organizationId: orgId,
           templateId: selectedTemplateId,
-          customerId: customerId || `cust_${Date.now()}`,
+          customerId: customerId || initialLead?.customerId || (initialLead?.id ? `cust_${initialLead.id}` : `cust_${Date.now()}`),
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           customerEmail: customerEmail.trim() || undefined,
           customerAddress: customerAddress.trim() || undefined,
+          town: town.trim(),
+          consumerNumber: consumerNumber.trim(),
+          plantSize: plantSize.trim(),
+          solarType: solarType.trim(),
+          structureType: structureType.trim(),
+          phase: phase.trim(),
+          nationalSubsidy: parsedNatSubsidy,
+          stateSubsidy: parsedStateSubsidy,
+          ebCharge: parsedEbCharge,
+          netCost: calculatedNetCost,
           customerGstin: customerGstin.trim() || undefined,
           customerPan: customerPan.trim() || undefined,
           opportunityId: opportunityId || undefined,
           opportunityNumber: opportunityNumber || undefined,
-          leadId: leadId || undefined,
-          leadNumber: leadNumber || undefined,
-          assignedSalespersonId: user?.uid || 'user_1',
-          assignedSalespersonName: assignedSalespersonName.trim() || 'Videep Solar Engineer',
+          leadId: leadId || initialLead?.id || undefined,
+          leadNumber: leadNumber || initialLead?.leadNumber || undefined,
+          assignedSalespersonId: user?.uid || 'usr_eng',
+          assignedSalespersonName: assignedSalespersonName.trim() || 'Videep Technical Engineer',
           validUntil,
+          status: targetStatus,
           items: items.map(it => ({
+            productId: it.productId,
             productName: it.productName,
             description: it.description,
             hsnSacCode: it.hsnSacCode,
@@ -497,18 +663,19 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
           })),
           termsAndConditions,
           notes: notes.trim() || undefined,
+          page3ProductDetails: getCompiledPage3ProductDetails(),
         };
 
-        const created = await quotationService.createQuotation(input, {
-          uid: user?.uid || 'user_1',
-          name: user?.displayName || 'User',
-        });
+        const created = await quotationService.createQuotation(
+          input,
+          { uid: user?.uid || 'usr_eng', name: user?.displayName || 'Technical Engineer' }
+        );
         onSuccess(created);
         onClose();
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to save quotation:', err);
-      setError(err.message || 'Failed to save quotation. Check parameters and try again.');
+      setError(err instanceof Error ? err.message : 'Failed to save quotation.');
     } finally {
       setSaving(false);
     }
@@ -518,33 +685,49 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
-        <div className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-5xl my-6 flex flex-col max-h-[92vh] overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div 
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-navy-950/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
+        role="dialog"
+        aria-modal="true"
+      >
+        <div className="bg-card border border-border rounded-xl shadow-2xl max-w-5xl w-full my-4 flex flex-col max-h-[92vh] overflow-hidden text-xs">
+          
           {/* Header */}
-          <div className="flex items-center justify-between p-4 border-b border-border bg-secondary/30">
+          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-lg bg-solar-500/10 border border-solar-500/30 flex items-center justify-center text-solar-500">
-                <Calculator className="h-5 w-5" />
+              <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-600">
+                <Zap className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-foreground">
-                  {quotationToEdit ? `Edit Quotation ${quotationToEdit.quotationNumber}` : 'Create Solar Quotation (CPQ)'}
+                <h2 className="text-sm font-bold text-slate-900">
+                  {quotationToEdit 
+                    ? `Edit 5-Page Quotation (${quotationToEdit.quotationNumber})` 
+                    : 'Prepare 5-Page Official Solar Proposal'}
                 </h2>
-                <p className="text-xs text-muted-foreground">
-                  Configure solar bill of materials, composite GST (13.8%), pricing, terms, and generate verified engineering proposal.
+                <p className="text-[11px] text-slate-500">
+                  Replicating official Videep Solar 5-page template with real warehouse stock checks.
                 </p>
               </div>
             </div>
+
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
 
-          {/* Form Content */}
-          <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-6 text-xs">
+          {/* Form Scrollable Body */}
+          <div className="p-5 overflow-y-auto space-y-5 flex-1">
+            {quotationToEdit?.status === 'APPROVED' && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-xs flex items-start gap-2.5">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">Revising Approved Quotation:</span> Saving changes will create a new version (v{(quotationToEdit.quotationVersion || quotationToEdit.version || 1) + 1}) and require <strong>Administrator approval</strong> before it can be accepted or converted to a Sales Order.
+                </div>
+              </div>
+            )}
             {error && (
               <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400 flex items-start gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -552,312 +735,530 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
               </div>
             )}
 
-            {/* Template & Customer Row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl border border-border bg-secondary/20">
-              {/* Template Picker */}
-              <div>
-                <label className="block text-muted-foreground font-medium mb-1.5">
-                  Quotation Template *
-                </label>
-                <select
-                  value={selectedTemplateId}
-                  onChange={(e) => handleTemplateChange(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                >
-                  {templates.map(t => (
-                    <option key={t.id} value={t.id}>
-                      {t.templateName} {t.isDefault ? '(Default)' : ''} {!t.isActive ? '(Inactive)' : ''}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  Controls corporate logo, bank remittance, default tax rate, and legal terms.
-                </p>
-              </div>
+            {/* SECTION 1: Customer Details */}
+            <div className="p-4 rounded-xl border border-border bg-secondary/15 space-y-3">
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-solar-400" />
+                <span>1. Customer & Site Contact Details</span>
+              </h3>
 
-              {/* Customer Selector */}
-              <div>
-                <label className="block text-muted-foreground font-medium mb-1.5">
-                  Select Existing Customer (Optional)
-                </label>
-                <select
-                  value={customerId}
-                  onChange={(e) => handleCustomerSelect(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                >
-                  <option value="">-- Choose or enter custom client below --</option>
-                  {customers.map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.companyName || c.name} ({c.phone})
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  Selecting a CRM customer will auto-fill address and GST details.
-                </p>
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    Customer Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="e.g. Manoj K"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
 
-              {/* Opportunity Selector */}
-              <div>
-                <label className="block text-muted-foreground font-medium mb-1.5">
-                  Link Opportunity (Optional)
-                </label>
-                <select
-                  value={opportunityId}
-                  onChange={(e) => handleOpportunitySelect(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                >
-                  <option value="">-- None / Standalone Quotation --</option>
-                  {opportunities.map(o => (
-                    <option key={o.id} value={o.id}>
-                      {o.opportunityNumber} - {o.customerName} ({o.products})
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  Traces commercial stage progress in CRM pipeline.
-                </p>
-              </div>
-            </div>
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    Mobile Number *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="9677260669"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
 
-            {/* Customer Details Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-muted-foreground font-medium mb-1">
-                  Customer / Enterprise Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Apex Textiles Mill / Rajesh Patel"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                />
-              </div>
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    Email ID
+                  </label>
+                  <input
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    placeholder="client@gmail.com"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-muted-foreground font-medium mb-1">
-                  Contact Phone Number *
-                </label>
-                <input
-                  type="tel"
-                  required
-                  placeholder="+91 98765 43210"
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                />
-              </div>
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    Town / District
+                  </label>
+                  <input
+                    type="text"
+                    value={town}
+                    onChange={(e) => setTown(e.target.value)}
+                    placeholder="Polachery, Vandalur"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-muted-foreground font-medium mb-1">
-                  Customer Email
-                </label>
-                <input
-                  type="email"
-                  placeholder="contact@clientdomain.com"
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                />
-              </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    Installation / Billing Address
+                  </label>
+                  <input
+                    type="text"
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    placeholder="Villa No: 54, DABC Gardenia, Polachery, Vandalur-600127"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-muted-foreground font-medium mb-1">
-                  GSTIN / PAN
-                </label>
-                <input
-                  type="text"
-                  placeholder="24ABCDE1234F1Z5"
-                  value={customerGstin}
-                  onChange={(e) => setCustomerGstin(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none uppercase"
-                />
-              </div>
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    TNEB Consumer Number *
+                  </label>
+                  <input
+                    type="text"
+                    value={consumerNumber}
+                    onChange={(e) => setConsumerNumber(e.target.value)}
+                    placeholder="095780101519"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono font-semibold outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
 
-              <div className="md:col-span-2">
-                <label className="block text-muted-foreground font-medium mb-1">
-                  Installation / Site Address
-                </label>
-                <input
-                  type="text"
-                  placeholder="Survey No. 128, GIDC Industrial Estate, Sanand, Ahmedabad, Gujarat"
-                  value={customerAddress}
-                  onChange={(e) => setCustomerAddress(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-muted-foreground font-medium mb-1">
-                  Assigned Solar Salesperson *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={assignedSalespersonName}
-                  onChange={(e) => setAssignedSalespersonName(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-muted-foreground font-medium mb-1">
-                  Quotation Valid Until *
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={validUntil}
-                  onChange={(e) => setValidUntil(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                />
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    Valid Until Date *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={validUntil}
+                    onChange={(e) => setValidUntil(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
               </div>
             </div>
 
-            {/* Quick-Add Presets Banner */}
-            <div className="p-3 bg-solar-500/5 border border-solar-500/20 rounded-xl space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-solar-400 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Quick Solar BOM Presets
+            {/* SECTION 2: 5-Page Template Specifications & Subsidies */}
+            <div className="p-4 rounded-xl border border-solar-500/30 bg-solar-500/5 space-y-3">
+              <h3 className="text-xs font-bold text-solar-400 uppercase tracking-wider flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-solar-400" />
+                  <span>2. Five-Page Template Specifications (Page 1 Cover & Pricing)</span>
                 </span>
-                <span className="text-[10px] text-muted-foreground">Click any preset to add to proposal table</span>
+                <span className="text-[10px] text-muted-foreground normal-case font-normal">
+                  Overlaid directly onto official Videep Solar template
+                </span>
+              </h3>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    Plant Size / Capacity *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={plantSize}
+                    onChange={(e) => setPlantSize(e.target.value)}
+                    placeholder="4.3 kW or 5 kW"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-bold outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    Structure Type
+                  </label>
+                  <input
+                    type="text"
+                    value={structureType}
+                    onChange={(e) => setStructureType(e.target.value)}
+                    placeholder="Elevated Structure, South: 6ft, North: 8ft"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    Solar System Type
+                  </label>
+                  <input
+                    type="text"
+                    value={solarType}
+                    onChange={(e) => setSolarType(e.target.value)}
+                    placeholder="On-Grid Subsidy Solar Power Plant"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    EB Grid Phase & Load
+                  </label>
+                  <input
+                    type="text"
+                    value={phase}
+                    onChange={(e) => setPhase(e.target.value)}
+                    placeholder="3 Phase, 10 KW"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-emerald-400 font-medium mb-1">
+                    National Subsidy (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={nationalSubsidy}
+                    onChange={(e) => setNationalSubsidy(e.target.value)}
+                    placeholder="78000"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-emerald-300 font-mono font-bold outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-emerald-400 font-medium mb-1">
+                    State Subsidy (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={stateSubsidy}
+                    onChange={(e) => setStateSubsidy(e.target.value)}
+                    placeholder="22000"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-emerald-300 font-mono font-bold outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">
+                    EB Liaison Charges (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={ebCharge}
+                    onChange={(e) => setEbCharge(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
+
+                <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded flex flex-col justify-center">
+                  <span className="text-[10px] text-muted-foreground">Calculated Net Cost:</span>
+                  <span className="font-mono text-sm font-black text-emerald-400">
+                    {formatCurrencyINR(Math.max(0, calcResult.grandTotal - ((Number(nationalSubsidy) || 0) + (Number(stateSubsidy) || 0))))}
+                  </span>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {SOLAR_ITEM_PRESETS.map((preset, idx) => (
+            </div>
+
+            {/* SECTION 3: Page 3 Proposal Product Details (Solar Modules & Inverter Specifications) */}
+            <div className="p-4 rounded-xl border border-purple-500/30 bg-purple-500/5 space-y-4">
+              <h3 className="text-xs font-bold text-purple-400 uppercase tracking-wider flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-purple-400" />
+                  <span>3. Page 3 Equipment Proposal Details (Solar Modules & Inverter)</span>
+                </span>
+                <span className="text-[10px] text-muted-foreground normal-case font-normal">
+                  Rendered directly onto Page 3 Equipment Specification Table
+                </span>
+              </h3>
+
+              {/* Solar Modules Sub-card */}
+              <div className="p-3 rounded-lg border border-border bg-background/50 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-solar-400" />
+                    <span>Solar Modules (Row 1)</span>
+                  </h4>
+                  <span className="text-[10px] text-muted-foreground font-mono">Row 1 Specification & Quantity</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+                  <div>
+                    <label className="block text-muted-foreground font-medium mb-1">Product Name</label>
+                    <input
+                      type="text"
+                      value={moduleName}
+                      onChange={(e) => setModuleName(e.target.value)}
+                      placeholder="Solar Modules"
+                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-muted-foreground font-medium mb-1">Brand</label>
+                    <input
+                      type="text"
+                      value={moduleBrand}
+                      onChange={(e) => setModuleBrand(e.target.value)}
+                      placeholder="Adani / Waaree / Vikram"
+                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-muted-foreground font-medium mb-1">Model / Type</label>
+                    <input
+                      type="text"
+                      value={moduleModel}
+                      onChange={(e) => setModuleModel(e.target.value)}
+                      placeholder="DCR TOPCon Bifacial"
+                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-muted-foreground font-medium mb-1">Wattage</label>
+                    <input
+                      type="text"
+                      value={moduleWattage}
+                      onChange={(e) => setModuleWattage(e.target.value)}
+                      placeholder="620 Wp"
+                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-muted-foreground font-medium mb-1">Quantity (Nos)</label>
+                    <input
+                      type="number"
+                      value={moduleQuantity}
+                      onChange={(e) => setModuleQuantity(e.target.value)}
+                      placeholder="7"
+                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono font-bold outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">Technical Specifications Description</label>
+                  <input
+                    type="text"
+                    value={moduleSpecs}
+                    onChange={(e) => setModuleSpecs(e.target.value)}
+                    placeholder="Adani / Waaree / Vikram - DCR 620 Wp TOPCon Bifacial Panel (Goldi / Adani / as per availability)"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
+              </div>
+
+              {/* Solar Inverter Sub-card */}
+              <div className="p-3 rounded-lg border border-border bg-background/50 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-purple-400" />
+                    <span>Solar Inverter (Row 2)</span>
+                  </h4>
+                  <span className="text-[10px] text-muted-foreground font-mono">Row 2 Specification & Quantity</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+                  <div>
+                    <label className="block text-muted-foreground font-medium mb-1">Product Name</label>
+                    <input
+                      type="text"
+                      value={inverterName}
+                      onChange={(e) => setInverterName(e.target.value)}
+                      placeholder="Solar Inverter"
+                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-muted-foreground font-medium mb-1">Brand</label>
+                    <input
+                      type="text"
+                      value={inverterBrand}
+                      onChange={(e) => setInverterBrand(e.target.value)}
+                      placeholder="Deye / Luminous"
+                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-muted-foreground font-medium mb-1">Model / Type</label>
+                    <input
+                      type="text"
+                      value={inverterModel}
+                      onChange={(e) => setInverterModel(e.target.value)}
+                      placeholder="On-Grid Inverter"
+                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-muted-foreground font-medium mb-1">Capacity</label>
+                    <input
+                      type="text"
+                      value={inverterCapacity}
+                      onChange={(e) => setInverterCapacity(e.target.value)}
+                      placeholder="5 kW"
+                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-muted-foreground font-medium mb-1">Quantity (Nos)</label>
+                    <input
+                      type="number"
+                      value={inverterQuantity}
+                      onChange={(e) => setInverterQuantity(e.target.value)}
+                      placeholder="1"
+                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono font-bold outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-muted-foreground font-medium mb-1">Technical Specifications Description</label>
+                  <input
+                    type="text"
+                    value={inverterSpecs}
+                    onChange={(e) => setInverterSpecs(e.target.value)}
+                    placeholder="Deye / Luminous - 5 kW On-Grid Inverter (Deye / Luminous / as per availability)"
+                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION 4: Equipment Line Items & Warehouse Stock Check */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                    <Boxes className="h-4 w-4 text-solar-400" />
+                    <span>4. Proposal Equipment BOM & Warehouse Stock Availability</span>
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-mono text-[10px]">
+                    {items.length} Items
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
                   <button
-                    key={idx}
                     type="button"
-                    onClick={() => addPresetItem(preset)}
-                    className="px-2.5 py-1 bg-background hover:bg-solar-500 hover:text-slate-950 border border-border hover:border-solar-500 text-[11px] rounded transition-colors flex items-center gap-1 text-muted-foreground hover:font-medium"
+                    onClick={loadAll10TemplatePresets}
+                    className="px-2.5 py-1 rounded bg-secondary hover:bg-secondary/80 text-solar-400 text-[11px] font-semibold border border-border transition-colors flex items-center gap-1"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>Load 10 Official Template Presets</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={addItemRow}
+                    className="px-2.5 py-1 rounded bg-solar-500 text-slate-950 text-[11px] font-bold hover:bg-solar-400 transition-colors flex items-center gap-1 shadow-xs"
                   >
                     <Plus className="h-3 w-3" />
-                    <span>{preset.name.split('(')[0]}</span>
+                    <span>Add Item</span>
                   </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Line Items Table */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-foreground text-sm flex items-center gap-2">
-                  <span>Product & Engineering BOM Items</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-normal">
-                    {items.length} {items.length === 1 ? 'item' : 'items'}
-                  </span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={addItemRow}
-                  className="px-3 py-1.5 rounded-lg bg-solar-500/10 text-solar-400 border border-solar-500/30 hover:bg-solar-500 hover:text-slate-950 font-medium flex items-center gap-1.5 transition-colors"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Add Line Item</span>
-                </button>
+                </div>
               </div>
 
-              <div className="rounded-xl border border-border overflow-hidden">
+              {/* Stock Check Info Callout */}
+              <div className="p-2.5 bg-secondary/30 rounded-lg border border-border/80 flex items-start gap-2 text-[11px] text-muted-foreground">
+                <Info className="h-3.5 w-3.5 text-solar-400 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Phase 5 Live Inventory Connected:</strong> Every item is checked against physical on-hand minus active reserved stock. Shortages are highlighted below without blocking quotation preparation. Stock is reserved only upon Sales Order acceptance.
+                </span>
+              </div>
+
+              {/* Table */}
+              <div className="rounded-xl border border-border bg-card/60 overflow-hidden">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-secondary/60 text-muted-foreground border-b border-border">
                     <tr>
-                      <th className="py-2.5 px-3 font-semibold w-8">#</th>
-                      <th className="py-2.5 px-3 font-semibold min-w-[200px]">Item Description & Specs</th>
-                      <th className="py-2.5 px-3 font-semibold w-24">HSN/SAC</th>
-                      <th className="py-2.5 px-3 font-semibold w-20 text-right">Qty</th>
-                      <th className="py-2.5 px-3 font-semibold w-28 text-right">Unit Price (₹)</th>
-                      <th className="py-2.5 px-3 font-semibold w-20 text-right">Disc %</th>
-                      <th className="py-2.5 px-3 font-semibold w-20 text-right">Tax %</th>
-                      <th className="py-2.5 px-3 font-semibold w-28 text-right">Net Amount</th>
+                      <th className="py-2.5 px-3">Product Name & Stock Status</th>
+                      <th className="py-2.5 px-2 w-20 text-center">HSN</th>
+                      <th className="py-2.5 px-2 w-16 text-center">Qty</th>
+                      <th className="py-2.5 px-3 w-28 text-right">Unit Price (₹)</th>
+                      <th className="py-2.5 px-2 w-16 text-right">GST %</th>
+                      <th className="py-2.5 px-3 w-28 text-right">Total (₹)</th>
                       <th className="py-2.5 px-2 w-10 text-center"></th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/60">
+                  <tbody className="divide-y divide-border/40">
                     {items.map((item, index) => {
+                      const stockInfo = getStockStatus(item);
                       const calculatedRow = calcResult.items[index];
+
                       return (
-                        <tr key={item.id} className="hover:bg-secondary/20 transition-colors">
-                          <td className="py-2 px-3 text-muted-foreground font-mono">{index + 1}</td>
-                          <td className="py-2 px-3 space-y-1">
+                        <tr key={item.id} className="hover:bg-secondary/30 transition-colors">
+                          <td className="py-2 px-3">
                             <input
                               type="text"
                               required
-                              placeholder="Product or service name..."
                               value={item.productName}
                               onChange={(e) => updateItemRow(item.id, { productName: e.target.value })}
-                              className="w-full px-2 py-1 bg-background border border-input rounded text-foreground font-medium focus:ring-1 focus:ring-solar-500 outline-none"
+                              placeholder="e.g. Solar Modules (620 Wp DCR TOPCon Bifacial)"
+                              className="w-full px-2 py-1 bg-background border border-input rounded text-foreground font-medium outline-none focus:ring-1 focus:ring-solar-500 mb-1"
                             />
-                            <input
-                              type="text"
-                              placeholder="Specifications, make, model, warranty notes..."
-                              value={item.description}
-                              onChange={(e) => updateItemRow(item.id, { description: e.target.value })}
-                              className="w-full px-2 py-0.5 bg-background border border-input rounded text-[11px] text-muted-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                            />
+                            
+                            {/* Stock Availability Badge */}
+                            <div className="flex items-center gap-2">
+                              {stockInfo.inInventory ? (
+                                stockInfo.isShortage ? (
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 flex items-center gap-1">
+                                    <AlertTriangle className="h-3 w-3 text-rose-400" />
+                                    <span>Stock Shortage: Avail {stockInfo.available} (Need {item.quantity})</span>
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                                    <Check className="h-3 w-3 text-emerald-400" />
+                                    <span>In Stock: Available {stockInfo.available}</span>
+                                  </span>
+                                )
+                              ) : (
+                                <span className="text-[10px] text-muted-foreground/80 italic">
+                                  Standard BOM component
+                                </span>
+                              )}
+                            </div>
                           </td>
-                          <td className="py-2 px-3">
+
+                          <td className="py-2 px-2 text-center">
                             <input
                               type="text"
-                              placeholder="8541"
                               value={item.hsnSacCode}
                               onChange={(e) => updateItemRow(item.id, { hsnSacCode: e.target.value })}
-                              className="w-full px-2 py-1 bg-background border border-input rounded text-foreground font-mono text-center focus:ring-1 focus:ring-solar-500 outline-none"
+                              className="w-full px-1.5 py-1 bg-background border border-input rounded text-foreground font-mono text-center outline-none focus:ring-1 focus:ring-solar-500 text-[11px]"
                             />
                           </td>
-                          <td className="py-2 px-3">
+
+                          <td className="py-2 px-2 text-center">
                             <input
                               type="number"
                               min="1"
-                              step="any"
-                              required
                               value={item.quantity}
-                              onChange={(e) => updateItemRow(item.id, { quantity: Math.max(1, parseFloat(e.target.value) || 0) })}
-                              className="w-full px-2 py-1 bg-background border border-input rounded text-foreground font-mono text-right focus:ring-1 focus:ring-solar-500 outline-none"
+                              onChange={(e) => updateItemRow(item.id, { quantity: Math.max(1, parseInt(e.target.value) || 1) })}
+                              className="w-full px-1.5 py-1 bg-background border border-input rounded text-foreground font-mono text-center font-bold outline-none focus:ring-1 focus:ring-solar-500 text-[11px]"
                             />
                           </td>
-                          <td className="py-2 px-3">
+
+                          <td className="py-2 px-3 text-right">
                             <input
                               type="number"
                               min="0"
-                              step="any"
-                              required
                               value={item.unitPrice}
                               onChange={(e) => updateItemRow(item.id, { unitPrice: Math.max(0, parseFloat(e.target.value) || 0) })}
-                              className="w-full px-2 py-1 bg-background border border-input rounded text-foreground font-mono text-right focus:ring-1 focus:ring-solar-500 outline-none"
+                              className="w-full px-1.5 py-1 bg-background border border-input rounded text-foreground font-mono text-right outline-none focus:ring-1 focus:ring-solar-500 text-[11px]"
                             />
                           </td>
-                          <td className="py-2 px-3">
+
+                          <td className="py-2 px-2 text-right">
                             <input
                               type="number"
                               min="0"
                               max="100"
-                              step="any"
-                              value={item.discount}
-                              onChange={(e) => updateItemRow(item.id, { discount: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)) })}
-                              className="w-full px-2 py-1 bg-background border border-input rounded text-foreground font-mono text-right focus:ring-1 focus:ring-solar-500 outline-none"
-                            />
-                          </td>
-                          <td className="py-2 px-3">
-                            <input
-                              type="number"
-                              min="0"
-                              max="100"
-                              step="any"
                               value={item.taxRate}
                               onChange={(e) => updateItemRow(item.id, { taxRate: Math.max(0, parseFloat(e.target.value) || 0) })}
-                              className="w-full px-2 py-1 bg-background border border-input rounded text-foreground font-mono text-right focus:ring-1 focus:ring-solar-500 outline-none"
+                              className="w-full px-1.5 py-1 bg-background border border-input rounded text-foreground font-mono text-right outline-none focus:ring-1 focus:ring-solar-500 text-[11px]"
                             />
                           </td>
-                          <td className="py-2 px-3 text-right font-mono font-semibold text-foreground">
+
+                          <td className="py-2 px-3 text-right font-mono font-bold text-foreground">
                             {formatCurrencyINR(calculatedRow?.total || 0)}
                           </td>
+
                           <td className="py-2 px-2 text-center">
                             <button
                               type="button"
                               onClick={() => removeItemRow(item.id)}
-                              className="p-1 rounded text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                              className="p-1 rounded text-muted-foreground hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -870,134 +1271,132 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
               </div>
             </div>
 
-            {/* Calculations & Terms Row */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-              {/* Terms and Notes Column */}
-              <div className="md:col-span-7 space-y-4">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-muted-foreground font-medium">
-                      Terms & Commercial Conditions
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => handleTemplateChange(selectedTemplateId)}
-                      className="text-[10px] text-solar-400 hover:underline"
-                    >
-                      Reset to Template Defaults
-                    </button>
-                  </div>
-                  <textarea
-                    rows={6}
-                    value={termsAndConditions}
-                    onChange={(e) => setTermsAndConditions(e.target.value)}
-                    className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground font-sans text-xs focus:ring-1 focus:ring-solar-500 outline-none leading-relaxed"
-                    placeholder="Enter project payment milestones, warranty terms, grid approval conditions..."
-                  />
-                </div>
+            {/* Quick Presets Buttons */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-[11px] text-muted-foreground mr-1">Quick Add:</span>
+              {TEMPLATE_10_BOM_PRESETS.map((p, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => addPresetItem(p)}
+                  className="px-2 py-0.5 rounded bg-secondary/60 hover:bg-secondary text-[10px] text-slate-300 hover:text-white border border-border transition-colors"
+                >
+                  + {p.name.split('(')[0]}
+                </button>
+              ))}
+            </div>
 
-                <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
-                    Internal Sales Notes (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="e.g. Client requested 3-day turnaround; approved special 5% module discount"
-                    className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-                  />
-                </div>
+            {/* SECTION 4: Financial Summary & Terms */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-border">
+              {/* Terms */}
+              <div className="space-y-1.5">
+                <label className="block text-muted-foreground font-medium">
+                  Terms & Conditions (14 Clauses from Page 4)
+                </label>
+                <textarea
+                  rows={4}
+                  value={termsAndConditions}
+                  onChange={(e) => setTermsAndConditions(e.target.value)}
+                  className="w-full px-3 py-2 bg-background border border-input rounded text-foreground text-[11px] outline-none focus:ring-1 focus:ring-solar-500 font-sans leading-relaxed"
+                />
               </div>
 
-              {/* Verified Calculations Summary Card */}
-              <div className="md:col-span-5 rounded-xl border border-border bg-card/90 p-4 space-y-3 shadow-md">
+              {/* Calculations Card */}
+              <div className="p-4 rounded-xl border border-border bg-card/80 space-y-2">
                 <div className="flex items-center justify-between pb-2 border-b border-border">
                   <span className="font-bold text-foreground flex items-center gap-1.5">
                     <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                    Verified Calculation Summary
+                    Verified Cost Summary
                   </span>
                   <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
                     Math Verified
                   </span>
                 </div>
 
-                <div className="space-y-2 text-xs">
+                <div className="space-y-1.5 text-xs">
                   <div className="flex justify-between items-center text-muted-foreground">
-                    <span>Gross Item Subtotal (∑ Qty × Rate):</span>
-                    <span className="font-mono font-medium text-foreground">{formatCurrencyINR(calcResult.subtotal)}</span>
-                  </div>
-
-                  <div className="flex justify-between items-center text-muted-foreground">
-                    <span>Total Discount Deductions:</span>
-                    <span className="font-mono font-medium text-amber-400">
-                      {calcResult.totalDiscount > 0 ? `-${formatCurrencyINR(calcResult.totalDiscount)}` : '₹0.00'}
+                    <span>Taxable Subtotal:</span>
+                    <span className="font-mono text-foreground font-medium">
+                      {formatCurrencyINR(calcResult.taxableAmount)}
                     </span>
                   </div>
 
-                  <div className="flex justify-between items-center text-muted-foreground pt-1 border-t border-border/50">
-                    <span className="font-medium text-foreground">Taxable Value:</span>
-                    <span className="font-mono font-bold text-foreground">{formatCurrencyINR(calcResult.taxableAmount)}</span>
-                  </div>
-
                   <div className="flex justify-between items-center text-muted-foreground">
-                    <span>GST (Composite Solar EPC):</span>
-                    <span className="font-mono font-medium text-foreground">{formatCurrencyINR(calcResult.totalTax)}</span>
+                    <span>Composite GST:</span>
+                    <span className="font-mono text-foreground font-medium">
+                      {formatCurrencyINR(calcResult.totalTax)}
+                    </span>
                   </div>
 
-                  <div className="pt-2 border-t border-border flex justify-between items-baseline">
-                    <div>
-                      <div className="text-sm font-bold text-foreground">Grand Total</div>
-                      <div className="text-[10px] text-muted-foreground">Incl. GST & Turnkey EPC</div>
-                    </div>
-                    <div className="text-xl font-black font-mono text-solar-400">
+                  <div className="flex justify-between items-center text-sm font-bold text-foreground pt-1.5 border-t border-border">
+                    <span>Total Project Cost (Incl GST):</span>
+                    <span className="font-mono font-bold text-solar-400">
                       {formatCurrencyINR(calcResult.grandTotal)}
-                    </div>
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between items-center text-xs text-emerald-400 pt-1">
+                    <span>Total Subsidy (National + State):</span>
+                    <span className="font-mono font-bold">
+                      -{formatCurrencyINR((Number(nationalSubsidy) || 0) + (Number(stateSubsidy) || 0))}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between items-center text-sm font-black text-emerald-400 pt-1 border-t border-emerald-500/30">
+                    <span>Final Net Customer Cost:</span>
+                    <span className="font-mono">
+                      {formatCurrencyINR(Math.max(0, calcResult.grandTotal - ((Number(nationalSubsidy) || 0) + (Number(stateSubsidy) || 0))))}
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
+          </div>
 
-            {/* Bottom Actions */}
-            <div className="flex items-center justify-between pt-4 border-t border-border">
+          {/* Footer Actions */}
+          <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={handleOpenLivePreview}
+              className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-amber-700 font-bold text-xs flex items-center gap-1.5 border border-slate-200 shadow-2xs transition-colors cursor-pointer"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>Preview 5-Page Quotation</span>
+            </button>
+
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleOpenLivePreview}
-                className="px-4 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground font-medium text-xs flex items-center gap-1.5 transition-colors border border-border"
+                onClick={onClose}
+                className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
               >
-                <Eye className="h-4 w-4 text-solar-400" />
-                <span>Live PDF Document Preview</span>
+                Cancel
               </button>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 rounded-lg bg-secondary text-muted-foreground hover:text-foreground font-medium text-xs transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 hover:from-amber-400 hover:to-amber-500 transition-all flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {saving ? (
-                    <span>Processing & Validating...</span>
-                  ) : (
-                    <>
-                      <Check className="h-4 w-4" />
-                      <span>{quotationToEdit ? 'Save Changes' : 'Generate Quotation'}</span>
-                    </>
-                  )}
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleSave('DRAFT')}
+                className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs border border-slate-200 shadow-2xs transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {saving ? 'Saving Draft...' : 'Save as Draft'}
+              </button>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleSave('PENDING_ADMIN_APPROVAL')}
+                className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>{saving ? 'Submitting...' : 'Submit to Admin for Approval'}</span>
+              </button>
             </div>
-          </form>
+          </div>
         </div>
       </div>
 
-      {/* Live Preview Modal */}
+      {/* Live 5-Page Preview Modal */}
       {previewQuotation && (
         <QuotationPreviewModal
           isOpen={Boolean(previewQuotation)}

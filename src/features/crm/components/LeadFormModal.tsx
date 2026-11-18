@@ -11,7 +11,13 @@ import {
   Sun, 
   MessageSquare,
   AlertCircle,
-  Loader2
+  Loader2,
+  Upload,
+  FileText,
+  Zap,
+  ChevronDown,
+  ChevronUp,
+  CheckCircle2,
 } from 'lucide-react';
 import { 
   Lead, 
@@ -20,16 +26,22 @@ import {
   LeadTemperature, 
   LeadPriority, 
   UserProfile,
-  SolarSystemType
+  ElectricityServiceDetailsPdf,
+  SalesOrderFormData,
 } from '@/types';
 import { crmService, CreateLeadInput } from '@/services/crmService';
+import { pincodeService } from '@/services/pincodeService';
+import {
+  validateElectricityPdfFile,
+  extractElectricityServiceDetailsFromPdf,
+} from '@/services/electricityPdfExtractionService';
 
 interface LeadFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (lead: Lead) => void;
   organizationId: string;
-  currentUser: { uid: string; name: string };
+  currentUser: { uid: string; name: string; role?: string };
   teamMembers: UserProfile[];
   initialData?: Lead | null;
 }
@@ -97,10 +109,60 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
   const [discomConsumerNumber, setDiscomConsumerNumber] = useState('');
   const [sanctionedLoadKw, setSanctionedLoadKw] = useState('10');
   const [proposedCapacityKw, setProposedCapacityKw] = useState('10');
-  const [systemType, setSystemType] = useState<SolarSystemType>('ON_GRID');
+  const [systemType, setSystemType] = useState<string>('Off-Grid (Battery Only)');
+
+  // Optional Initial Sales Order Form specs & Electricity Bill PDF during creation
+  const [showOptionalSpecs, setShowOptionalSpecs] = useState(false);
+  const [ebPhaseSpec, setEbPhaseSpec] = useState('');
+  const [panelMakeSpec, setPanelMakeSpec] = useState('');
+  const [inverterSpec, setInverterSpec] = useState('');
+  const [structureSpec, setStructureSpec] = useState('');
+  const [servicePdf, setServicePdf] = useState<ElectricityServiceDetailsPdf | undefined>(undefined);
+  const [isExtractingPdf, setIsExtractingPdf] = useState(false);
+  const [pdfExtractError, setPdfExtractError] = useState<string | null>(null);
+  const [manualAvgUnits, setManualAvgUnits] = useState('');
+  const [manualEligibility, setManualEligibility] = useState('');
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Pincode lookup state
+  const [pincodeLoading, setPincodeLoading] = useState(false);
+  const [pincodeMessage, setPincodeMessage] = useState<string | null>(null);
+  const [availablePostOffices, setAvailablePostOffices] = useState<string[]>([]);
+
+  const handlePincodeChange = async (rawPin: string) => {
+    const cleaned = rawPin.replace(/\D/g, '').slice(0, 6);
+    setPincode(cleaned);
+    setPincodeMessage(null);
+    setAvailablePostOffices([]);
+
+    if (cleaned.length === 6) {
+      if (!pincodeService.isValidPincode(cleaned)) {
+        setPincodeMessage('Invalid 6-digit Indian PIN code format.');
+        return;
+      }
+
+      setPincodeLoading(true);
+      try {
+        const result = await pincodeService.lookupPincode(cleaned);
+        if (result.success) {
+          if (result.state) setState(result.state);
+          if (result.city) setCity(result.city);
+          if (result.postOffices && result.postOffices.length > 0) {
+            setAvailablePostOffices(result.postOffices);
+          }
+          setPincodeMessage(`✓ Auto-filled: ${result.city || result.district || ''}, ${result.state || ''}`);
+        } else {
+          setPincodeMessage(result.message || 'PIN code not found. Please enter City and State manually.');
+        }
+      } catch {
+        setPincodeMessage('Error looking up PIN code. Please enter City and State manually.');
+      } finally {
+        setPincodeLoading(false);
+      }
+    }
+  };
 
   useEffect(() => {
     if (initialData) {
@@ -130,10 +192,26 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       }
       if (initialData.technicalConfig) {
         setProposedCapacityKw(String(initialData.technicalConfig.proposedCapacityKw || 10));
-        setSystemType(initialData.technicalConfig.systemType || 'ON_GRID');
       }
+      const rawSysType = initialData.systemType || initialData.technicalConfig?.systemType || 'Off-Grid (Battery Only)';
+      if (rawSysType === 'ON_GRID') setSystemType('On-Grid (Net Meter)');
+      else if (rawSysType === 'OFF_GRID') setSystemType('Off-Grid (Battery Only)');
+      else if (rawSysType === 'HYBRID') setSystemType('Hybrid (Battery + Grid)');
+      else setSystemType(rawSysType);
+
+      setEbPhaseSpec(initialData.salesOrderForm?.ebSanctionedLoadAndPhase || '');
+      setPanelMakeSpec(initialData.salesOrderForm?.panelMakeWattsAndNos || '');
+      setInverterSpec(initialData.salesOrderForm?.inverterMakeAndCapacity || '');
+      setStructureSpec(initialData.salesOrderForm?.structureRoofTop || '');
+      setServicePdf(initialData.serviceDetailsPdf);
+      setManualAvgUnits(
+        initialData.serviceDetailsPdf?.extractedData?.averageMonthlyConsumption
+          ? String(initialData.serviceDetailsPdf.extractedData.averageMonthlyConsumption)
+          : ''
+      );
+      setManualEligibility(initialData.serviceDetailsPdf?.extractedData?.solarEligibilityStatus || '');
     } else {
-      // Reset form
+      // Reset form (default unassigned so new leads enter Telecalling Queue unless explicitly assigned)
       setCompanyName('');
       setContactPerson('');
       setPhone('');
@@ -147,7 +225,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setProductInterest('Rooftop Solar - Commercial');
       setRequirement('');
       setEstimatedValue('500000');
-      setAssignedTo(currentUser.uid || '');
+      setAssignedTo(currentUser.role === 'SALES' ? (currentUser.uid || '') : '');
       setTemperature('WARM');
       setPriority('MEDIUM');
       setStatus('NEW');
@@ -156,18 +234,94 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setDiscomConsumerNumber('');
       setSanctionedLoadKw('10');
       setProposedCapacityKw('10');
-      setSystemType('ON_GRID');
+      setSystemType('Off-Grid (Battery Only)');
+      setEbPhaseSpec('');
+      setPanelMakeSpec('');
+      setInverterSpec('');
+      setStructureSpec('');
+      setServicePdf(undefined);
+      setManualAvgUnits('');
+      setManualEligibility('');
+      setPdfExtractError(null);
+      setShowOptionalSpecs(false);
     }
     setErrorMsg(null);
-  }, [initialData, isOpen, currentUser.uid]);
+  }, [initialData, isOpen, currentUser.uid, currentUser.role]);
 
   if (!isOpen) return null;
+
+  const handleOptionalPdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    setPdfExtractError(null);
+
+    const validation = validateElectricityPdfFile(file);
+    if (!validation.valid) {
+      setPdfExtractError(validation.error || 'Invalid electricity bill PDF file.');
+      return;
+    }
+
+    setIsExtractingPdf(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const fileUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      const draftLead = {
+        ...(initialData || {}),
+        id: initialData?.id || 'draft_new_lead',
+        contactPerson: contactPerson.trim(),
+        phone: phone.trim(),
+        address: address.trim(),
+        city: city.trim(),
+        state: state.trim(),
+        pincode: pincode.trim(),
+        discomDetails: {
+          discomName: discomName.trim(),
+          discomConsumerNumber: discomConsumerNumber.trim(),
+          sanctionedLoadKw: Number(sanctionedLoadKw) || 0,
+          consumerCategory: 'COMMERCIAL',
+        },
+      } as Lead;
+      const extraction = await extractElectricityServiceDetailsFromPdf(bytes, file.name, draftLead);
+      const now = new Date().toISOString();
+      const pdfRecord: ElectricityServiceDetailsPdf = {
+        id: `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        fileName: file.name,
+        fileSize: file.size,
+        fileUrl,
+        uploadedAt: now,
+        uploadedBy: currentUser.uid,
+        uploadedByName: currentUser.name,
+        status: extraction.success ? 'EXTRACTED' : 'ERROR',
+        errorMessage: extraction.errorMessage,
+        extractedData: extraction.data,
+      };
+      setServicePdf(pdfRecord);
+      if (extraction.data?.consumerNumber && !discomConsumerNumber) {
+        setDiscomConsumerNumber(extraction.data.consumerNumber);
+      }
+      if (extraction.data?.sanctionedLoadKw) {
+        setSanctionedLoadKw(String(extraction.data.sanctionedLoadKw));
+      }
+      if (extraction.data?.averageMonthlyConsumption) {
+        setManualAvgUnits(String(extraction.data.averageMonthlyConsumption));
+      }
+      if (extraction.data?.solarEligibilityStatus) {
+        setManualEligibility(extraction.data.solarEligibilityStatus);
+      }
+    } catch (err: any) {
+      setPdfExtractError(err?.message || 'Failed to parse electricity bill PDF.');
+    } finally {
+      setIsExtractingPdf(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
-    // Validation
+    // Mandatory Validations
     if (!contactPerson.trim()) {
       setErrorMsg('Contact person name is required.');
       return;
@@ -176,8 +330,16 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setErrorMsg('Phone number is required.');
       return;
     }
-    if (!address.trim()) {
-      setErrorMsg('Address is required.');
+    if (!city.trim() || !state.trim()) {
+      setErrorMsg('Location City and State are mandatory.');
+      return;
+    }
+    if (!discomName.trim()) {
+      setErrorMsg('DISCOM Name is mandatory.');
+      return;
+    }
+    if (!systemType || !systemType.trim()) {
+      setErrorMsg('System Type is mandatory. Please select a valid system type.');
       return;
     }
 
@@ -186,6 +348,52 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
     try {
       const assignedUser = teamMembers.find(t => t.uid === assignedTo);
       const assignedToName = assignedUser ? (assignedUser.name || assignedUser.displayName) : undefined;
+      const assignedToEmail = assignedUser?.email?.toLowerCase();
+
+      // Apply any manual corrections made to extracted electricity PDF fields
+      let finalPdf = servicePdf;
+      if (finalPdf && finalPdf.extractedData) {
+        const parsedAvg = Number(manualAvgUnits);
+        finalPdf = {
+          ...finalPdf,
+          extractedData: {
+            ...finalPdf.extractedData,
+            extractionDate: finalPdf.extractedData.extractionDate || new Date().toISOString(),
+            consumerNumber: discomConsumerNumber.trim() || finalPdf.extractedData.consumerNumber,
+            sanctionedLoadKw: Number(sanctionedLoadKw) || finalPdf.extractedData.sanctionedLoadKw,
+            averageMonthlyConsumption: !isNaN(parsedAvg) && manualAvgUnits.trim()
+              ? parsedAvg
+              : finalPdf.extractedData.averageMonthlyConsumption,
+            solarEligibilityStatus: (manualEligibility.trim() || finalPdf.extractedData.solarEligibilityStatus) as any,
+          },
+        };
+      }
+
+      const hasOptionalSoSpecs = Boolean(
+        ebPhaseSpec.trim() || panelMakeSpec.trim() || inverterSpec.trim() || structureSpec.trim()
+      );
+      const optionalSalesOrderForm: SalesOrderFormData | undefined = hasOptionalSoSpecs || initialData?.salesOrderForm
+        ? {
+            ...(initialData?.salesOrderForm || {}),
+            customerName: initialData?.salesOrderForm?.customerName || contactPerson.trim(),
+            customerContactNumber: initialData?.salesOrderForm?.customerContactNumber || phone.trim(),
+            billingAddress: initialData?.salesOrderForm?.billingAddress || address.trim(),
+            tnebConsumerName: initialData?.salesOrderForm?.tnebConsumerName || contactPerson.trim(),
+            tnebConsumerNumber: discomConsumerNumber.trim() || initialData?.salesOrderForm?.tnebConsumerNumber || '',
+            tnebRegisteredMobileNumber: initialData?.salesOrderForm?.tnebRegisteredMobileNumber || phone.trim(),
+            ebSanctionedLoadAndPhase: ebPhaseSpec.trim() || `${sanctionedLoadKw || 0} kW`,
+            tariffCode: initialData?.salesOrderForm?.tariffCode || finalPdf?.extractedData?.tariffCode || 'LA1A',
+            averageUnitsPerMonth: manualAvgUnits.trim() || initialData?.salesOrderForm?.averageUnitsPerMonth || '',
+            solarPlantCapacity: initialData?.salesOrderForm?.solarPlantCapacity || `${proposedCapacityKw || 0} kW`,
+            panelMakeWattsAndNos: panelMakeSpec.trim() || initialData?.salesOrderForm?.panelMakeWattsAndNos || '',
+            inverterMakeAndCapacity: inverterSpec.trim() || initialData?.salesOrderForm?.inverterMakeAndCapacity || '',
+            structureRoofTop: structureSpec.trim() || initialData?.salesOrderForm?.structureRoofTop || '',
+            expectedUnitsProducedPerMonth: initialData?.salesOrderForm?.expectedUnitsProducedPerMonth || '',
+            expectedBimonthlyBill: initialData?.salesOrderForm?.expectedBimonthlyBill || '',
+            totalProjectCost: initialData?.salesOrderForm?.totalProjectCost || '',
+            subsidy: initialData?.salesOrderForm?.subsidy || '',
+          }
+        : undefined;
 
       const leadPayload: CreateLeadInput = {
         organizationId,
@@ -204,19 +412,23 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
         estimatedValue: Number(estimatedValue) || 0,
         assignedTo: assignedTo || undefined,
         assignedToName,
+        assignedToEmail,
         temperature,
         priority,
         status,
         remarks: remarks.trim() || undefined,
+        systemType: systemType.trim(),
+        salesOrderForm: optionalSalesOrderForm,
+        serviceDetailsPdf: finalPdf,
         discomDetails: {
-          discomName,
+          discomName: discomName.trim(),
           discomConsumerNumber: discomConsumerNumber.trim(),
           sanctionedLoadKw: Number(sanctionedLoadKw) || 0,
           consumerCategory: 'COMMERCIAL',
         },
         technicalConfig: {
           proposedCapacityKw: Number(proposedCapacityKw) || 0,
-          systemType,
+          systemType: systemType.trim(),
         },
       };
 
@@ -245,23 +457,23 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-950/80 backdrop-blur-sm overflow-y-auto">
       <div className="bg-card border border-border rounded-xl shadow-2xl max-w-4xl w-full my-8 overflow-hidden animate-in fade-in duration-200">
         {/* Modal Header */}
-        <div className="px-6 py-4 bg-navy-900 border-b border-border flex items-center justify-between">
+        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-solar-500/10 border border-solar-500/20 text-solar-400">
+            <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-600">
               <Sun className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-foreground">
+              <h2 className="text-base font-bold text-slate-900">
                 {isEditing ? `Edit Lead: ${initialData?.leadNumber}` : 'Create New Solar Lead'}
               </h2>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-slate-500">
                 Capture prospect customer requirements, DISCOM electricity details, and sales assignment.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-secondary/60 transition-colors"
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -376,46 +588,46 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
             </div>
           </div>
 
-          {/* Section 2: Address & Location */}
+          {/* Section 2: Location & Pincode */}
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-solar-400 mb-3 flex items-center gap-1.5">
               <MapPin className="h-3.5 w-3.5" />
-              2. Site & Installation Address
+              2. Location & Pincode (State & City Auto-Fill)
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="sm:col-span-2">
+              <div>
                 <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-                  Street Address *
+                  Pincode (6 Digits)
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={pincode}
+                    onChange={(e) => handlePincodeChange(e.target.value)}
+                    placeholder="e.g. 395006"
+                    className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground font-mono focus:ring-1 focus:ring-solar-500 focus:outline-none"
+                  />
+                  {pincodeLoading && (
+                    <div className="absolute right-2.5 top-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-solar-500" />
+                    </div>
+                  )}
+                </div>
+                {pincodeMessage && (
+                  <p className={`text-[10px] mt-1 font-medium ${pincodeMessage.startsWith('✓') ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                    {pincodeMessage}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                  State <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Plot 14, GIDC Industrial Estate Phase 2"
-                  className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:ring-1 focus:ring-solar-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-                  City
-                </label>
-                <input
-                  type="text"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="Surat"
-                  className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:ring-1 focus:ring-solar-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-                  State
-                </label>
-                <input
-                  type="text"
                   value={state}
                   onChange={(e) => setState(e.target.value)}
                   placeholder="Gujarat"
@@ -425,15 +637,49 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 
               <div>
                 <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-                  Pincode
+                  City / District <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
-                  value={pincode}
-                  onChange={(e) => setPincode(e.target.value)}
-                  placeholder="395006"
+                  required
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="Surat"
                   className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:ring-1 focus:ring-solar-500 focus:outline-none"
                 />
+                {availablePostOffices.length > 1 && (
+                  <div className="mt-1">
+                    <select
+                      onChange={(e) => {
+                        if (e.target.value) setCity(e.target.value);
+                      }}
+                      className="w-full px-2 py-0.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-[10px] text-slate-700 dark:text-slate-300"
+                    >
+                      <option value="">-- Choose Post Office / Locality --</option>
+                      {availablePostOffices.map((po, idx) => (
+                        <option key={idx} value={po}>
+                          {po}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                  Street Address (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Plot / Street (Optional)"
+                  className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:ring-1 focus:ring-solar-500 focus:outline-none"
+                />
+                <span className="text-[9px] text-slate-400 block mt-0.5">
+                  General address. Confirmed site address is captured via Sales GPS.
+                </span>
               </div>
             </div>
           </div>
@@ -447,17 +693,21 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
               <div>
                 <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-                  Assigned Salesperson
+                  Assigned Salesperson {currentUser.role === 'SALES' && <span className="text-[10px] text-amber-500 font-normal">(Admin Assigned)</span>}
                 </label>
                 <select
                   value={assignedTo}
+                  disabled={currentUser.role === 'SALES'}
                   onChange={(e) => setAssignedTo(e.target.value)}
-                  className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:ring-1 focus:ring-solar-500 focus:outline-none"
+                  className={`w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:ring-1 focus:ring-solar-500 focus:outline-none ${
+                    currentUser.role === 'SALES' ? 'opacity-70 cursor-not-allowed bg-slate-100 dark:bg-slate-800' : ''
+                  }`}
+                  title={currentUser.role === 'SALES' ? 'Lead assignment is managed by Admin/Manager' : undefined}
                 >
                   <option value="">-- Unassigned --</option>
                   {teamMembers.map((u) => (
                     <option key={u.uid} value={u.uid}>
-                      {u.name || u.displayName} ({u.role})
+                      {u.name || u.displayName} {u.email ? `(${u.email} • ${u.role})` : `(${u.role})`}
                     </option>
                   ))}
                 </select>
@@ -563,13 +813,14 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4">
               <div>
                 <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-                  DISCOM Name
+                  DISCOM Name <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
+                  required
                   value={discomName}
                   onChange={(e) => setDiscomName(e.target.value)}
-                  placeholder="DGVCL / MGVCL / PGVCL"
+                  placeholder="DGVCL / TANGEDCO / MSEDCL"
                   className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:ring-1 focus:ring-solar-500 focus:outline-none"
                 />
               </div>
@@ -617,20 +868,142 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
 
               <div>
                 <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-                  System Type
+                  System Type <span className="text-red-500">*</span>
                 </label>
                 <select
                   value={systemType}
-                  onChange={(e) => setSystemType(e.target.value as SolarSystemType)}
+                  onChange={(e) => setSystemType(e.target.value)}
+                  required
                   className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:ring-1 focus:ring-solar-500 focus:outline-none"
                 >
-                  <option value="ON_GRID">On-Grid (Net Meter)</option>
-                  <option value="HYBRID">Hybrid (With Battery)</option>
-                  <option value="OFF_GRID">Off-Grid</option>
-                  <option value="SOLAR_PUMP">Solar Agricultural Pump</option>
+                  <option value="">Select System Type *</option>
+                  <option value="Off-Grid (Battery Only)">Off-Grid (Battery Only)</option>
+                  <option value="Solar Heater">Solar Heater</option>
+                  <option value="Solar Street Light">Solar Street Light</option>
+                  <option value="Heat Pump">Heat Pump</option>
+                  <option value="On-Grid (Net Meter)">On-Grid (Net Meter)</option>
+                  <option value="Hybrid (Battery + Grid)">Hybrid (Battery + Grid)</option>
                 </select>
               </div>
             </div>
+          </div>
+
+          {/* Optional: Initial Sales Order Specs & Electricity Bill PDF */}
+          <div className="border border-slate-200 rounded-xl bg-slate-50/70 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowOptionalSpecs(prev => !prev)}
+              className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100/70 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <FileText className="h-3.5 w-3.5 text-amber-600" />
+                <span>Optional: Sales Order Specs & Electricity Bill PDF Extraction</span>
+              </span>
+              {showOptionalSpecs ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
+            </button>
+
+            {showOptionalSpecs && (
+              <div className="p-4 pt-2 border-t border-slate-200 space-y-4 bg-white">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Sanctioned Load & Phase</label>
+                    <input
+                      type="text"
+                      value={ebPhaseSpec}
+                      onChange={(e) => setEbPhaseSpec(e.target.value)}
+                      placeholder="e.g. 10 kW, 3 Phase"
+                      className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Panel Make & Qty</label>
+                    <input
+                      type="text"
+                      value={panelMakeSpec}
+                      onChange={(e) => setPanelMakeSpec(e.target.value)}
+                      placeholder="e.g. Waaree 550Wp x 18"
+                      className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Inverter Make & Capacity</label>
+                    <input
+                      type="text"
+                      value={inverterSpec}
+                      onChange={(e) => setInverterSpec(e.target.value)}
+                      placeholder="e.g. Deye 10kW On-Grid"
+                      className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Roof / Structure Type</label>
+                    <input
+                      type="text"
+                      value={structureSpec}
+                      onChange={(e) => setStructureSpec(e.target.value)}
+                      placeholder="e.g. Elevated GI RCC"
+                      className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                      <Zap className="h-3.5 w-3.5 text-amber-600" />
+                      <span>Electricity Bill PDF (Auto-Extract & Manual Override)</span>
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white border border-slate-300 hover:border-amber-500 text-xs font-semibold text-slate-700 cursor-pointer">
+                      {isExtractingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 text-amber-600" />}
+                      <span>{isExtractingPdf ? 'Extracting...' : servicePdf ? 'Replace PDF' : 'Upload EB Bill PDF'}</span>
+                      <input type="file" accept="application/pdf,.pdf" onChange={handleOptionalPdfUpload} className="hidden" />
+                    </label>
+                  </div>
+
+                  {pdfExtractError && (
+                    <p className="text-[11px] text-rose-600">{pdfExtractError}</p>
+                  )}
+
+                  {servicePdf && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
+                      <div className="flex items-center gap-1.5 text-emerald-700 font-semibold sm:col-span-3">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>{servicePdf.fileName} ({servicePdf.status})</span>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Avg Units / Period (Editable)</label>
+                        <input
+                          type="text"
+                          value={manualAvgUnits}
+                          onChange={(e) => setManualAvgUnits(e.target.value)}
+                          placeholder="e.g. 640"
+                          className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Eligibility Status (Editable)</label>
+                        <input
+                          type="text"
+                          value={manualEligibility}
+                          onChange={(e) => setManualEligibility(e.target.value)}
+                          placeholder="e.g. Eligible"
+                          className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Extracted Consumer No</label>
+                        <input
+                          type="text"
+                          value={discomConsumerNumber}
+                          onChange={(e) => setDiscomConsumerNumber(e.target.value)}
+                          className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Section 5: Initial Remarks */}
@@ -649,19 +1022,19 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
           </div>
 
           {/* Form Actions */}
-          <div className="pt-4 border-t border-border flex items-center justify-end gap-3">
+          <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-md bg-secondary text-xs font-semibold text-foreground hover:bg-secondary/80 transition-colors"
+              className="px-4 py-2 rounded-md bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex items-center gap-2 px-5 py-2 rounded-md bg-solar-500 hover:bg-solar-400 text-navy-950 font-bold text-xs shadow-md shadow-solar-500/20 transition-all disabled:opacity-50"
+              className="flex items-center gap-2 px-5 py-2 rounded-md bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition-all disabled:opacity-50 cursor-pointer"
             >
               {isSubmitting ? (
                 <>

@@ -83,6 +83,7 @@ export interface CreateInvoiceInput {
     productName: string;
     description?: string;
     hsnSacCode?: string;
+    unit?: string;
     quantity: number;
     unitPrice: number;
     discount?: number; // percentage
@@ -91,6 +92,30 @@ export interface CreateInvoiceInput {
   notes?: string;
   termsAndConditions?: string;
   isInterState?: boolean; // If true, IGST is used, else CGST + SGST
+  deliveryNote?: string;
+  modeOfPayment?: string;
+  paymentTerms?: string;
+  supplierRef?: string;
+  otherReference?: string;
+  buyersOrderNo?: string;
+  buyersOrderDate?: string;
+  despatchDocumentNo?: string;
+  despatchDate?: string;
+  despatchedThrough?: string;
+  destination?: string;
+  termsOfDelivery?: string;
+  consigneeName?: string;
+  consigneeAddress?: string;
+  consigneeState?: string;
+  consigneeStateCode?: string;
+  consigneeGstin?: string;
+  companyGstin?: string;
+  companyPan?: string;
+  companyBankDetails?: {
+    bankName?: string;
+    accountNo?: string;
+    branchAndIfsc?: string;
+  };
 }
 
 export interface RecordPaymentInput {
@@ -157,8 +182,12 @@ export const billingService = {
    */
   async createInvoice(
     input: CreateInvoiceInput, 
-    user: { uid: string; name: string }
+    user: { uid: string; name: string; role?: string }
   ): Promise<Invoice> {
+    if (user?.role === 'SALES') {
+      throw new BillingError('Unauthorized: Sales representatives cannot create, edit, or issue tax invoices.');
+    }
+
     const now = new Date().toISOString();
     const invoiceType: InvoiceType = input.invoiceType || 'TAX_INVOICE';
 
@@ -211,7 +240,7 @@ export const billingService = {
       const qty = Math.max(0, it.quantity || 0);
       const rate = Math.max(0, it.unitPrice || 0);
       const discountPct = Math.max(0, it.discount || 0);
-      const taxRate = Math.max(0, it.taxRate !== undefined ? it.taxRate : 12);
+      const taxRate = Math.max(0, it.taxRate !== undefined ? it.taxRate : 18);
 
       const itemGross = qty * rate;
       const itemDisc = (itemGross * discountPct) / 100;
@@ -237,6 +266,7 @@ export const billingService = {
         productName: it.productName,
         description: it.description || '',
         hsnSacCode: it.hsnSacCode || '85414300',
+        unit: it.unit || 'NOS',
         quantity: qty,
         unitPrice: rate,
         discount: discountPct,
@@ -299,6 +329,30 @@ export const billingService = {
       status: 'ISSUED',
       notes: input.notes || 'Thank you for your business. Videep Solar Systems Pvt Ltd.',
       termsAndConditions: input.termsAndConditions || 'Payment due within 15 days of invoice date. All solar equipment carries manufacturer warranty.',
+      deliveryNote: input.deliveryNote || '',
+      modeOfPayment: input.modeOfPayment || input.paymentTerms || 'Bank Transfer / NEFT / RTGS',
+      paymentTerms: input.paymentTerms || '15 Days',
+      supplierRef: input.supplierRef || '',
+      otherReference: input.otherReference || '',
+      buyersOrderNo: input.buyersOrderNo || input.salesOrderNumber || '',
+      buyersOrderDate: input.buyersOrderDate || input.invoiceDate || todayStr,
+      despatchDocumentNo: input.despatchDocumentNo || input.dispatchNumber || '',
+      despatchDate: input.despatchDate || input.invoiceDate || todayStr,
+      despatchedThrough: input.despatchedThrough || 'Surface Road Transport',
+      destination: input.destination || '',
+      termsOfDelivery: input.termsOfDelivery || 'Door Delivery / Site Unloading',
+      consigneeName: input.consigneeName || input.customerName || '',
+      consigneeAddress: input.consigneeAddress || input.shippingAddress || input.billingAddress || '',
+      consigneeState: input.consigneeState || (input.isInterState ? 'Other State' : 'Tamil Nadu'),
+      consigneeStateCode: input.consigneeStateCode || (input.isInterState ? '99' : '33'),
+      consigneeGstin: input.consigneeGstin || input.customerGstin || '',
+      companyGstin: input.companyGstin || '33AWHPJ4746N1Z6',
+      companyPan: input.companyPan || 'AWHPJ4746N',
+      companyBankDetails: input.companyBankDetails || {
+        bankName: 'KARUR VYSYA BANK',
+        accountNo: '1748010000000750',
+        branchAndIfsc: 'Saravanampatti, Coimbatore & KVBL0001748',
+      },
       createdAt: now,
       updatedAt: now,
       createdBy: user.uid,
@@ -333,8 +387,12 @@ export const billingService = {
   async cancelInvoice(
     invoiceId: string, 
     reason: string, 
-    user: { uid: string; name: string }
+    user: { uid: string; name: string; role?: string }
   ): Promise<Invoice> {
+    if (user?.role === 'SALES') {
+      throw new BillingError('Unauthorized: Sales representatives cannot cancel tax invoices.');
+    }
+
     if (localTestStore.isTestModeActive()) {
       const inv = localTestStore.getInvoices().find(i => i.id === invoiceId || i.invoiceNumber === invoiceId);
       if (!inv) throw new BillingError('Invoice not found.');
@@ -404,8 +462,12 @@ export const billingService = {
    */
   async recordPayment(
     input: RecordPaymentInput, 
-    user: { uid: string; name: string }
+    user: { uid: string; name: string; role?: string }
   ): Promise<{ payment: PaymentReceipt; invoice: Invoice; audit: PaymentAuditEntry }> {
+    if (user?.role === 'SALES') {
+      throw new BillingError('Unauthorized: Sales representatives cannot record, edit, or reverse payment receipts.');
+    }
+
     if (input.amount <= 0) {
       throw new BillingError('Payment amount must be greater than zero.');
     }
@@ -600,7 +662,9 @@ export const billingService = {
     const invRef = collection(db, 'invoices');
     const q = query(invRef, where('organizationId', '==', organizationId));
     const snap = await getDocs(q);
-    const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Invoice));
+    const list = snap.docs
+      .map(d => ({ id: d.id, ...d.data() } as Invoice))
+      .filter(i => !(i as any).isDeleted);
     return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   },
 

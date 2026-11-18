@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { createBrowserRouter, createHashRouter, Navigate, RouteObject } from 'react-router-dom';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
@@ -24,7 +24,7 @@ import { ReportsPage } from '@/features/reports/ReportsPage';
 import { AuditLogsPage } from '@/features/audit/AuditLogsPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 
-export const router = createBrowserRouter([
+export const routes: RouteObject[] = [
   {
     path: '/login',
     element: <LoginPage />,
@@ -167,4 +167,22 @@ export const router = createBrowserRouter([
       },
     ],
   },
-]);
+];
+
+const isElectronOrFile = typeof window !== 'undefined' && (
+  window.location.protocol === 'file:' ||
+  Boolean((window as any).electron) ||
+  navigator.userAgent.includes('Electron')
+);
+
+export const router = isElectronOrFile
+  ? createHashRouter(routes, {
+      future: {
+        v7_relativeSplatPath: true,
+      },
+    })
+  : createBrowserRouter(routes, {
+      future: {
+        v7_relativeSplatPath: true,
+      },
+    });

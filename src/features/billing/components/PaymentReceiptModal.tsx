@@ -84,10 +84,10 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
 
           <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-slate-800 uppercase tracking-wider">
                 AMOUNT RECEIVED
               </span>
-              <p className="text-2xl font-black text-emerald-700 font-mono mt-0.5">
+              <p className="text-2xl font-black text-[#000000] font-mono mt-0.5">
                 {formatCurrencyINR(payment.amount)}
               </p>
             </div>

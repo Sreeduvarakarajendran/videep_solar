@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { 
   Boxes, 
   Plus, 
@@ -30,15 +30,20 @@ import {
 import { inventoryService } from '@/services/inventoryService';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { formatCurrencyINR } from '@/lib/utils';
+import { useDebounce } from '@/lib/useDebounce';
 import { ProductFormModal } from './components/ProductFormModal';
 import { StockInwardModal } from './components/StockInwardModal';
 import { StockTransferModal } from './components/StockTransferModal';
+import { CountingNumber } from '@/components/ui/counting-number';
+import { Button } from '@/components/ui/Button';
 
 type ActiveTab = 'products' | 'locations' | 'movements' | 'transfers';
 
 export const InventoryPage: React.FC = () => {
   const { profile } = useAuthStore();
   const orgId = profile?.organizationId || 'org_videep_default';
+  const canManageInventory = profile?.role === 'ADMIN' || profile?.role === 'INVENTORY' || profile?.role === 'MANAGER';
+  const isSalesUser = profile?.role === 'SALES';
 
   // State
   const [activeTab, setActiveTab] = useState<ActiveTab>('products');
@@ -53,6 +58,7 @@ export const InventoryPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const debouncedSearchTerm = useDebounce(searchTerm, 200);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [locationFilter, setLocationFilter] = useState('ALL');
@@ -67,13 +73,13 @@ export const InventoryPage: React.FC = () => {
   // Notification state
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'warning' | 'info' } | null>(null);
 
-  const showNotification = (message: string, type: 'success' | 'warning' | 'info' = 'success') => {
+  const showNotification = useCallback((message: string, type: 'success' | 'warning' | 'info' = 'success') => {
     setNotification({ message, type });
     setTimeout(() => setNotification(null), 5000);
-  };
+  }, []);
 
   // Load inventory data
-  const loadInventoryData = async (isBackground = false) => {
+  const loadInventoryData = useCallback(async (isBackground = false) => {
     if (!isBackground) setLoading(true);
     else setRefreshing(true);
 
@@ -120,44 +126,50 @@ export const InventoryPage: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [orgId, showNotification]);
 
   useEffect(() => {
     loadInventoryData();
-  }, [orgId]);
+  }, [loadInventoryData]);
 
-  // Filtered Products
-  const filteredProducts = products.filter((p) => {
-    const matchesSearch = 
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (p.brand && p.brand.toLowerCase().includes(searchTerm.toLowerCase()));
+  // Filtered Products (Memoized)
+  const filteredProducts = useMemo(() => {
+    const query = debouncedSearchTerm.trim().toLowerCase();
+    return products.filter((p) => {
+      const matchesSearch = !query || 
+        p.name.toLowerCase().includes(query) ||
+        p.sku.toLowerCase().includes(query) ||
+        (p.brand && p.brand.toLowerCase().includes(query));
 
-    const matchesCategory = categoryFilter === 'ALL' || p.categoryId === categoryFilter || p.category === categoryFilter;
+      const matchesCategory = categoryFilter === 'ALL' || p.categoryId === categoryFilter || p.category === categoryFilter;
 
-    let matchesStatus = true;
-    if (statusFilter === 'LOW_STOCK') {
-      matchesStatus = p.totalAvailableStock <= p.reorderLevel && p.totalAvailableStock > 0;
-    } else if (statusFilter === 'OUT_OF_STOCK') {
-      matchesStatus = p.totalAvailableStock <= 0;
-    } else if (statusFilter === 'ACTIVE') {
-      matchesStatus = p.active;
-    }
+      let matchesStatus = true;
+      if (statusFilter === 'LOW_STOCK') {
+        matchesStatus = p.totalAvailableStock <= p.reorderLevel && p.totalAvailableStock > 0;
+      } else if (statusFilter === 'OUT_OF_STOCK') {
+        matchesStatus = p.totalAvailableStock <= 0;
+      } else if (statusFilter === 'ACTIVE') {
+        matchesStatus = p.active;
+      }
 
-    return matchesSearch && matchesCategory && matchesStatus;
-  });
+      return matchesSearch && matchesCategory && matchesStatus;
+    });
+  }, [products, debouncedSearchTerm, categoryFilter, statusFilter]);
 
-  // Filtered Movements
-  const filteredMovements = movements.filter((m) => {
-    const matchesSearch = 
-      m.productName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      m.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      m.movementNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (m.referenceDocument?.documentNumber && m.referenceDocument.documentNumber.toLowerCase().includes(searchTerm.toLowerCase()));
+  // Filtered Movements (Memoized)
+  const filteredMovements = useMemo(() => {
+    const query = debouncedSearchTerm.trim().toLowerCase();
+    return movements.filter((m) => {
+      const matchesSearch = !query || 
+        m.productName.toLowerCase().includes(query) ||
+        m.sku.toLowerCase().includes(query) ||
+        m.movementNumber.toLowerCase().includes(query) ||
+        (m.referenceDocument?.documentNumber && m.referenceDocument.documentNumber.toLowerCase().includes(query));
 
-    const matchesLocation = locationFilter === 'ALL' || m.locationId === locationFilter;
-    return matchesSearch && matchesLocation;
-  });
+      const matchesLocation = locationFilter === 'ALL' || m.locationId === locationFilter;
+      return matchesSearch && matchesLocation;
+    });
+  }, [movements, debouncedSearchTerm, locationFilter]);
 
   // Helper for Movement Type Badges
   const getMovementBadge = (type: StockMovement['movementType']) => {
@@ -184,178 +196,200 @@ export const InventoryPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 max-w-[1600px] mx-auto p-4 md:p-6 bg-[#f8fafc] text-slate-800 min-h-screen">
       {/* Toast Notification */}
       {notification && (
-        <div className={`p-4 rounded-xl border flex items-center justify-between text-xs animate-in slide-in-from-top-4 duration-300 shadow-lg ${
+        <div className={`p-3.5 rounded-xl border flex items-center justify-between text-xs shadow-md transition-all ${
           notification.type === 'warning'
-            ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+            ? 'bg-amber-50 border-amber-200 text-amber-800'
             : notification.type === 'info'
-            ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
-            : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+            ? 'bg-blue-50 border-blue-200 text-blue-800'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
         }`}>
           <div className="flex items-center gap-2">
             {notification.type === 'warning' ? (
-              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
             ) : (
-              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
             )}
             <span className="font-semibold">{notification.message}</span>
           </div>
-          <button onClick={() => setNotification(null)} className="text-muted-foreground hover:text-foreground">
+          <button onClick={() => setNotification(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
             ✕
           </button>
         </div>
       )}
 
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-            <Boxes className="h-7 w-7 text-solar-500" />
-            Solar Hardware Inventory & Stock Ledger
-          </h1>
-          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            <span>Strict Invariant Formula:</span>
-            <span className="font-mono font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-              Available Stock = Physical Stock - Reserved Stock
-            </span>
-            <span className="text-slate-400">• ACID Firestore Transaction Locked</span>
-          </p>
+      {/* 2. Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 rounded-lg bg-amber-50 border border-amber-200/80 flex items-center justify-center text-amber-600 shadow-2xs">
+            <Boxes className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+              Solar Hardware Inventory & Stock Ledger
+            </h1>
+            <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
+              <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span>Strict Invariant Formula:</span>
+              <span className="font-mono font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                Available Stock = Physical Stock - Reserved Stock
+              </span>
+              <span className="text-slate-400">• ACID Firestore Transaction Locked</span>
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center flex-wrap gap-2">
-          <button
+        <div className="flex items-center flex-wrap gap-2.5">
+          <Button
+            variant="secondary"
             onClick={() => loadInventoryData(true)}
             disabled={refreshing}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-secondary text-foreground text-xs font-medium hover:bg-secondary/80 border border-border transition-colors"
+            icon={<RefreshCw className={`h-4 w-4 text-amber-500 ${refreshing ? 'animate-spin' : ''}`} />}
             title="Refresh Stock Data"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>{refreshing ? 'Syncing...' : 'Sync Ledger'}</span>
-          </button>
+            {refreshing ? 'Syncing...' : 'Sync Ledger'}
+          </Button>
 
-          <button
-            onClick={() => {
-              setSelectedProductId(products[0]?.id);
-              setIsInwardModalOpen(true);
-            }}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors shadow-sm"
-          >
-            <ArrowDownToLine className="h-4 w-4" />
-            <span>Stock Inward (GRN)</span>
-          </button>
+          {canManageInventory && (
+            <>
+              <Button
+                variant="export"
+                onClick={() => {
+                  setSelectedProductId(products[0]?.id);
+                  setIsInwardModalOpen(true);
+                }}
+                icon={<ArrowDownToLine className="h-4 w-4 stroke-[2.2]" />}
+              >
+                Stock Inward (GRN)
+              </Button>
 
-          <button
-            onClick={() => {
-              setSelectedProductId(products[0]?.id);
-              setIsTransferModalOpen(true);
-            }}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors shadow-sm"
-          >
-            <ArrowRightLeft className="h-4 w-4" />
-            <span>Stock Transfer</span>
-          </button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSelectedProductId(products[0]?.id);
+                  setIsTransferModalOpen(true);
+                }}
+                icon={<ArrowRightLeft className="h-4 w-4 text-blue-600 stroke-[2.2]" />}
+              >
+                Stock Transfer
+              </Button>
 
-          <button
-            onClick={() => {
-              setEditingProduct(undefined);
-              setIsProductModalOpen(true);
-            }}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 text-xs font-bold hover:from-amber-400 hover:to-amber-500 shadow-md shadow-amber-500/20"
-          >
-            <Plus className="h-4 w-4" />
-            <span>New Product</span>
-          </button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setEditingProduct(undefined);
+                  setIsProductModalOpen(true);
+                }}
+                icon={<Plus className="h-4 w-4 stroke-[2.5]" />}
+              >
+                New Product
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
-      {/* 8-Card Inventory Dashboard Metrics */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-        <div className="p-3.5 rounded-xl border border-border bg-card/60 backdrop-blur-md">
-          <span className="text-[11px] text-muted-foreground flex items-center justify-between">
+      {/* 3. 8-Card Inventory Dashboard Metrics */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5">
+        <div className="p-3.5 rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
             Products
-            <Boxes className="h-3.5 w-3.5 text-solar-500" />
+            <Boxes className="h-3.5 w-3.5 text-amber-500" />
           </span>
-          <p className="text-xl font-bold text-white mt-1">{stats?.totalProducts ?? products.length}</p>
-          <span className="text-[10px] text-muted-foreground mt-0.5 block">Catalog Items</span>
-        </div>
-
-        <div className="p-3.5 rounded-xl border border-border bg-card/60 backdrop-blur-md">
-          <span className="text-[11px] text-muted-foreground flex items-center justify-between">
-            Physical Stock
-            <Layers className="h-3.5 w-3.5 text-blue-400" />
-          </span>
-          <p className="text-xl font-bold text-blue-400 mt-1">{stats?.totalPhysicalStock ?? 0}</p>
-          <span className="text-[10px] text-muted-foreground mt-0.5 block">On Shelves</span>
-        </div>
-
-        <div className="p-3.5 rounded-xl border border-border bg-card/60 backdrop-blur-md">
-          <span className="text-[11px] text-muted-foreground flex items-center justify-between">
-            Reserved Stock
-            <PackageCheck className="h-3.5 w-3.5 text-amber-400" />
-          </span>
-          <p className="text-xl font-bold text-amber-400 mt-1">{stats?.totalReservedStock ?? 0}</p>
-          <span className="text-[10px] text-muted-foreground mt-0.5 block">Locked for SOs</span>
-        </div>
-
-        <div className="p-3.5 rounded-xl border border-border bg-card/60 backdrop-blur-md">
-          <span className="text-[11px] text-muted-foreground flex items-center justify-between">
-            Available Stock
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-          </span>
-          <p className="text-xl font-bold text-emerald-400 mt-1">{stats?.totalAvailableStock ?? 0}</p>
-          <span className="text-[10px] text-emerald-400/80 mt-0.5 block">Free to Commit</span>
-        </div>
-
-        <div className="p-3.5 rounded-xl border border-border bg-card/60 backdrop-blur-md">
-          <span className="text-[11px] text-muted-foreground flex items-center justify-between">
-            Damaged Stock
-            <AlertCircle className="h-3.5 w-3.5 text-rose-400" />
-          </span>
-          <p className="text-xl font-bold text-rose-400 mt-1">{stats?.totalDamagedStock ?? 0}</p>
-          <span className="text-[10px] text-muted-foreground mt-0.5 block">Quarantined</span>
-        </div>
-
-        <div className="p-3.5 rounded-xl border border-border bg-card/60 backdrop-blur-md">
-          <span className="text-[11px] text-muted-foreground flex items-center justify-between">
-            Stock Value
-            <DollarSign className="h-3.5 w-3.5 text-emerald-400" />
-          </span>
-          <p className="text-base font-bold text-white mt-1.5 truncate">
-            {formatCurrencyINR(stats?.totalStockValue ?? 0)}
+          <p className="text-xl font-black text-slate-900 mt-1">
+            <CountingNumber number={stats?.totalProducts ?? products.length} inView />
           </p>
-          <span className="text-[10px] text-muted-foreground mt-0.5 block">Cost Basis</span>
+          <span className="text-[10px] text-slate-400 mt-0.5 block">Catalog Items</span>
         </div>
 
-        <div className="p-3.5 rounded-xl border border-border bg-card/60 backdrop-blur-md">
-          <span className="text-[11px] text-muted-foreground flex items-center justify-between">
+        <div className="p-3.5 rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
+            Physical Stock
+            <Layers className="h-3.5 w-3.5 text-blue-500" />
+          </span>
+          <p className="text-xl font-black text-blue-600 mt-1">
+            <CountingNumber number={stats?.totalPhysicalStock ?? 0} inView />
+          </p>
+          <span className="text-[10px] text-slate-400 mt-0.5 block">On Shelves</span>
+        </div>
+
+        <div className="p-3.5 rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
+            Reserved Stock
+            <PackageCheck className="h-3.5 w-3.5 text-amber-500" />
+          </span>
+          <p className="text-xl font-black text-amber-600 mt-1">
+            <CountingNumber number={stats?.totalReservedStock ?? 0} inView />
+          </p>
+          <span className="text-[10px] text-slate-400 mt-0.5 block">Locked for SOs</span>
+        </div>
+
+        <div className="p-3.5 rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
+            Available Stock
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+          </span>
+          <p className="text-xl font-black text-emerald-600 mt-1">
+            <CountingNumber number={stats?.totalAvailableStock ?? 0} inView />
+          </p>
+          <span className="text-[10px] text-emerald-600 font-semibold mt-0.5 block">Free to Commit</span>
+        </div>
+
+        <div className="p-3.5 rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
+            Damaged Stock
+            <AlertCircle className="h-3.5 w-3.5 text-rose-500" />
+          </span>
+          <p className="text-xl font-black text-rose-600 mt-1">
+            <CountingNumber number={stats?.totalDamagedStock ?? 0} inView />
+          </p>
+          <span className="text-[10px] text-slate-400 mt-0.5 block">Quarantined</span>
+        </div>
+
+        <div className="p-3.5 rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
+            Stock Value
+            <DollarSign className="h-3.5 w-3.5 text-emerald-500" />
+          </span>
+          <p className="text-base font-black text-slate-900 mt-1.5 truncate">
+            <CountingNumber number={stats?.totalStockValue ?? 0} prefix="₹" decimalPlaces={2} currency inView />
+          </p>
+          <span className="text-[10px] text-slate-400 mt-0.5 block">Cost Basis</span>
+        </div>
+
+        <div className="p-3.5 rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
             Low Stock
-            <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
           </span>
-          <p className="text-xl font-bold text-amber-400 mt-1">{stats?.lowStockCount ?? 0}</p>
-          <span className="text-[10px] text-amber-400/80 mt-0.5 block">Near Reorder</span>
+          <p className="text-xl font-black text-amber-600 mt-1">
+            <CountingNumber number={stats?.lowStockCount ?? 0} inView />
+          </p>
+          <span className="text-[10px] text-amber-600 font-semibold mt-0.5 block">Near Reorder</span>
         </div>
 
-        <div className="p-3.5 rounded-xl border border-border bg-card/60 backdrop-blur-md">
-          <span className="text-[11px] text-muted-foreground flex items-center justify-between">
+        <div className="p-3.5 rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
             Out of Stock
-            <PackageX className="h-3.5 w-3.5 text-rose-400" />
+            <PackageX className="h-3.5 w-3.5 text-rose-500" />
           </span>
-          <p className="text-xl font-bold text-rose-400 mt-1">{stats?.outOfStockCount ?? 0}</p>
-          <span className="text-[10px] text-rose-400/80 mt-0.5 block">0 Available</span>
+          <p className="text-xl font-black text-rose-600 mt-1">
+            <CountingNumber number={stats?.outOfStockCount ?? 0} inView />
+          </p>
+          <span className="text-[10px] text-rose-600 font-semibold mt-0.5 block">0 Available</span>
         </div>
       </div>
 
-      {/* Tabs Navigation */}
-      <div className="flex border-b border-border gap-2">
+      {/* 4. Tabs Navigation */}
+      <div className="flex border-b border-slate-200 gap-2">
         <button
           onClick={() => setActiveTab('products')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
             activeTab === 'products'
-              ? 'border-solar-500 text-solar-400'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-amber-500 text-amber-600 font-bold'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
           <Boxes className="h-4 w-4" />
@@ -364,10 +398,10 @@ export const InventoryPage: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('locations')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
             activeTab === 'locations'
-              ? 'border-solar-500 text-solar-400'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-amber-500 text-amber-600 font-bold'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
           <Building2 className="h-4 w-4" />
@@ -376,10 +410,10 @@ export const InventoryPage: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('movements')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
             activeTab === 'movements'
-              ? 'border-solar-500 text-solar-400'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-amber-500 text-amber-600 font-bold'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
           <History className="h-4 w-4" />
@@ -388,10 +422,10 @@ export const InventoryPage: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('transfers')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
             activeTab === 'transfers'
-              ? 'border-solar-500 text-solar-400'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-amber-500 text-amber-600 font-bold'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
           <ArrowRightLeft className="h-4 w-4" />
@@ -403,15 +437,15 @@ export const InventoryPage: React.FC = () => {
       {activeTab === 'products' && (
         <div className="space-y-4">
           {/* Search & Filters */}
-          <div className="flex flex-col md:flex-row gap-3 items-center justify-between bg-card/40 p-3 rounded-xl border border-border">
+          <div className="flex flex-col md:flex-row gap-3 items-center justify-between bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs">
             <div className="relative w-full md:w-80">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search products by SKU, name, brand..."
-                className="w-full pl-9 pr-4 py-1.5 bg-background border border-input rounded-md text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-solar-500"
+                className="w-full pl-9 pr-4 py-1.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 rounded-md text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
               />
             </div>
 
@@ -420,7 +454,7 @@ export const InventoryPage: React.FC = () => {
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-solar-500"
+                className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-700 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs cursor-pointer"
               >
                 <option value="ALL">All Categories</option>
                 {categories.map((c) => (
@@ -434,7 +468,7 @@ export const InventoryPage: React.FC = () => {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-solar-500"
+                className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-700 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs cursor-pointer"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="ACTIVE">Active Only</option>
@@ -445,33 +479,38 @@ export const InventoryPage: React.FC = () => {
           </div>
 
           {/* Table */}
-          <div className="rounded-xl border border-border bg-card/60 backdrop-blur-md overflow-hidden shadow-lg">
+          <div className="rounded-xl border border-slate-200/90 bg-white overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-secondary/50 text-muted-foreground border-b border-border">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-semibold text-[11px]">
                   <tr>
-                    <th className="py-3 px-4 font-medium">Product / SKU</th>
-                    <th className="py-3 px-4 font-medium">Category</th>
-                    <th className="py-3 px-4 font-medium">Prices (Purchase / Selling)</th>
-                    <th className="py-3 px-4 font-medium">Physical Stock</th>
-                    <th className="py-3 px-4 font-medium">Reserved Stock</th>
-                    <th className="py-3 px-4 font-medium">Available Stock</th>
-                    <th className="py-3 px-4 font-medium">Thresholds</th>
-                    <th className="py-3 px-4 font-medium">Status</th>
-                    <th className="py-3 px-4 font-medium text-right">Actions</th>
+                    <th className="py-3 px-4">Product / SKU</th>
+                    <th className="py-3 px-4">Category</th>
+                    <th className="py-3 px-4">Prices (Purchase / Selling)</th>
+                    <th className="py-3 px-4">Physical Stock</th>
+                    <th className="py-3 px-4">Reserved Stock</th>
+                    <th className="py-3 px-4">Available Stock</th>
+                    <th className="py-3 px-4">Thresholds</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/50">
+                <tbody className="divide-y divide-slate-100">
                   {loading ? (
                     <tr>
-                      <td colSpan={9} className="py-8 text-center text-muted-foreground">
-                        Loading solar hardware catalog...
+                      <td colSpan={9} className="py-12 text-center text-slate-400">
+                        <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-amber-500" />
+                        <span>Loading solar hardware catalog...</span>
                       </td>
                     </tr>
                   ) : filteredProducts.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-8 text-center text-muted-foreground">
-                        No products match your criteria. Click "+ New Product" to add.
+                      <td colSpan={9} className="py-12 text-center text-slate-400">
+                        <Boxes className="h-8 w-8 mx-auto mb-2 opacity-40 text-amber-500" />
+                        <p className="text-sm font-semibold text-slate-800">No products found</p>
+                        <p className="text-xs text-slate-400 mt-1">
+                          No products match your criteria. Click "+ New Product" to add.
+                        </p>
                       </td>
                     </tr>
                   ) : (
@@ -480,97 +519,107 @@ export const InventoryPage: React.FC = () => {
                       const isOut = p.totalAvailableStock <= 0;
 
                       return (
-                        <tr key={p.id} className="hover:bg-secondary/40 transition-colors">
+                        <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-3 px-4">
-                            <div className="font-semibold text-foreground">{p.name}</div>
-                            <div className="text-[11px] font-mono text-solar-400 mt-0.5">{p.sku}</div>
+                            <div className="font-semibold text-slate-900">{p.name}</div>
+                            <div className="text-[11px] font-mono text-amber-600 mt-0.5">{p.sku}</div>
                             {p.hsnCode && (
-                              <div className="text-[10px] text-muted-foreground">HSN: {p.hsnCode} • {p.taxRate}% GST</div>
+                              <div className="text-[10px] text-slate-400">HSN: {p.hsnCode} • {p.taxRate}% GST</div>
                             )}
                           </td>
-                          <td className="py-3 px-4 text-muted-foreground">
-                            <span className="inline-block px-2 py-0.5 rounded text-[10px] bg-secondary font-medium">
+                          <td className="py-3 px-4 text-slate-600">
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] bg-slate-100 text-slate-700 font-medium border border-slate-200">
                               {p.category}
                             </span>
                           </td>
                           <td className="py-3 px-4">
-                            <div className="text-foreground font-medium">
+                            <div className="text-slate-900 font-semibold font-mono">
                               {formatCurrencyINR(p.sellingPrice)}
                             </div>
-                            <div className="text-[10px] text-muted-foreground">
+                            <div className="text-[10px] text-slate-400 font-mono">
                               Cost: {formatCurrencyINR(p.purchasePrice)}
                             </div>
                           </td>
-                          <td className="py-3 px-4 font-semibold text-foreground">
-                            {p.totalPhysicalStock} {p.unit}
+                          <td className="py-3 px-4 font-bold text-slate-900 font-mono">
+                            {isSalesUser ? <span className="text-slate-400 font-sans text-xs">Restricted</span> : `${p.totalPhysicalStock} ${p.unit}`}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-amber-400">
-                            {p.totalReservedStock} {p.unit}
+                          <td className="py-3 px-4 font-bold text-amber-600 font-mono">
+                            {isSalesUser ? <span className="text-slate-400 font-sans text-xs">Restricted</span> : `${p.totalReservedStock} ${p.unit}`}
                           </td>
                           <td className="py-3 px-4">
-                            <div className={`font-bold flex items-center gap-1 ${
-                              isOut ? 'text-rose-400' : isLow ? 'text-amber-400' : 'text-emerald-400'
-                            }`}>
-                              {p.totalAvailableStock} {p.unit}
-                              {isOut && <PackageX className="h-3.5 w-3.5 text-rose-400" />}
-                              {isLow && <AlertTriangle className="h-3.5 w-3.5 text-amber-400 animate-pulse" />}
-                            </div>
-                            <div className="text-[10px] text-muted-foreground">
-                              {p.totalPhysicalStock} - {p.totalReservedStock}
-                            </div>
+                            {isSalesUser ? (
+                              <span className="text-slate-400 font-sans text-xs">Via Reservation</span>
+                            ) : (
+                              <>
+                                <div className={`font-bold font-mono flex items-center gap-1 ${
+                                  isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-emerald-600'
+                                }`}>
+                                  {p.totalAvailableStock} {p.unit}
+                                  {isOut && <PackageX className="h-3.5 w-3.5 text-rose-500" />}
+                                  {isLow && <AlertTriangle className="h-3.5 w-3.5 text-amber-500 animate-pulse" />}
+                                </div>
+                                <div className="text-[10px] text-slate-400 font-mono">
+                                  {p.totalPhysicalStock} - {p.totalReservedStock}
+                                </div>
+                              </>
+                            )}
                           </td>
-                          <td className="py-3 px-4 text-muted-foreground text-[11px]">
+                          <td className="py-3 px-4 text-slate-600 text-[11px] font-mono">
                             <div>Min: {p.minStock} {p.unit}</div>
                             <div>Reorder: {p.reorderLevel} {p.unit}</div>
                           </td>
                           <td className="py-3 px-4">
                             {isOut ? (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                                 OUT OF STOCK
                               </span>
                             ) : isLow ? (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 animate-pulse">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
                                 LOW STOCK
                               </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                 OPTIMAL
                               </span>
                             )}
                           </td>
                           <td className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                onClick={() => {
-                                  setSelectedProductId(p.id);
-                                  setIsInwardModalOpen(true);
-                                }}
-                                title="Inward Stock (GRN)"
-                                className="p-1.5 rounded bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500 hover:text-white transition-colors"
-                              >
-                                <ArrowDownToLine className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setSelectedProductId(p.id);
-                                  setIsTransferModalOpen(true);
-                                }}
-                                title="Transfer Stock"
-                                className="p-1.5 rounded bg-blue-500/10 text-blue-400 hover:bg-blue-500 hover:text-white transition-colors"
-                              >
-                                <ArrowRightLeft className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setEditingProduct(p);
-                                  setIsProductModalOpen(true);
-                                }}
-                                title="Edit Product"
-                                className="p-1.5 rounded bg-secondary text-foreground hover:bg-solar-500 hover:text-slate-950 transition-colors"
-                              >
-                                <Edit className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
+                            {canManageInventory ? (
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  onClick={() => {
+                                    setSelectedProductId(p.id);
+                                    setIsInwardModalOpen(true);
+                                  }}
+                                  title="Inward Stock (GRN)"
+                                  className="p-1.5 rounded bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500 hover:text-white transition-colors cursor-pointer"
+                                >
+                                  <ArrowDownToLine className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setSelectedProductId(p.id);
+                                    setIsTransferModalOpen(true);
+                                  }}
+                                  title="Transfer Stock"
+                                  className="p-1.5 rounded bg-blue-500/10 text-blue-400 hover:bg-blue-500 hover:text-white transition-colors cursor-pointer"
+                                >
+                                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setEditingProduct(p);
+                                    setIsProductModalOpen(true);
+                                  }}
+                                  title="Edit Product"
+                                  className="p-1.5 rounded bg-secondary text-foreground hover:bg-solar-500 hover:text-slate-950 transition-colors cursor-pointer"
+                                >
+                                  <Edit className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400 font-sans">Read-Only</span>
+                            )}
                           </td>
                         </tr>
                       );

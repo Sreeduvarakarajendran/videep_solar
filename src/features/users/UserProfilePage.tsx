@@ -105,11 +105,11 @@ export const UserProfilePage: React.FC = () => {
         {/* Left Col: Overview & Organization Identity */}
         <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
           <div className="flex flex-col items-center text-center pb-5 border-b border-slate-100">
-            <div className="h-20 w-20 rounded-2xl bg-navy-900 text-solar-400 font-bold text-2xl flex items-center justify-center shadow-md mb-3">
+            <div className="h-20 w-20 rounded-2xl bg-amber-500 text-white font-bold text-2xl flex items-center justify-center shadow-md mb-3">
               {profile?.name?.charAt(0).toUpperCase() || 'U'}
             </div>
-            <h2 className="font-bold text-base text-navy-900">{profile?.name || 'Staff Member'}</h2>
-            <span className="mt-1 px-3 py-0.5 rounded-full text-xs font-bold bg-solar-100 text-solar-800 border border-solar-200">
+            <h2 className="font-bold text-base text-slate-900">{profile?.name || 'Staff Member'}</h2>
+            <span className="mt-1 px-3 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">
               {profile?.role || 'ADMIN'}
             </span>
             <span className="mt-1.5 text-[11px] text-slate-400">
@@ -200,16 +200,16 @@ export const UserProfilePage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white font-semibold text-xs shadow-md transition-all disabled:opacity-50 cursor-pointer"
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition-all disabled:opacity-50 cursor-pointer"
                 >
                   {saving ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin text-solar-400" />
+                      <Loader2 className="h-4 w-4 animate-spin text-white" />
                       <span>Saving Changes...</span>
                     </>
                   ) : (
                     <>
-                      <Save className="h-4 w-4 text-solar-400" />
+                      <Save className="h-4 w-4 text-white" />
                       <span>Save Profile Changes</span>
                     </>
                   )}

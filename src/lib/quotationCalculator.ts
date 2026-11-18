@@ -9,7 +9,7 @@ export interface CalculationInputItem {
   quantity: number;
   unitPrice: number;
   discount?: number; // Percentage (e.g. 5 for 5%)
-  taxRate?: number; // Percentage (e.g. 13.8 or 18)
+  taxRate?: number; // Percentage (e.g. 18)
 }
 
 export interface QuotationCalculationResult {

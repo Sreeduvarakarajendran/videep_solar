@@ -36,7 +36,7 @@ export const QuotationTemplatesModal: React.FC<QuotationTemplatesModalProps> = (
   onPreviewTemplate,
 }) => {
   const { user, profile } = useAuthStore();
-  const organizationId = propOrgId || profile?.organizationId || 'org_videep_default';
+  const organizationId = propOrgId || profile?.organizationId || 'org_videep_solar_main';
   const currentUser = propUser || { uid: user?.uid || 'user_1', name: user?.displayName || 'Admin' };
 
   const [internalTemplates, setInternalTemplates] = useState<QuotationTemplate[]>([]);
@@ -89,7 +89,7 @@ export const QuotationTemplatesModal: React.FC<QuotationTemplatesModalProps> = (
   );
 
   const [validityDays, setValidityDays] = useState('15');
-  const [defaultTaxRate, setDefaultTaxRate] = useState('13.8');
+  const [defaultTaxRate, setDefaultTaxRate] = useState('18');
   const [signatoryName, setSignatoryName] = useState('Authorized Solar Engineering Signatory');
   const [signatoryDesignation, setSignatoryDesignation] = useState('Head of Commercial & EPC Projects');
   const [footerText, setFooterText] = useState('CIN: U40106GJ2020PTC112345 • ISO 9001:2015 Certified Clean Energy Systems Provider • GEDA Channel Partner');
@@ -122,7 +122,7 @@ export const QuotationTemplatesModal: React.FC<QuotationTemplatesModalProps> = (
     setTermsText((t.defaultTerms || []).join('\n'));
     setConditionsText((t.defaultConditions || []).join('\n'));
     setValidityDays(String(t.defaultValidityDays || 15));
-    setDefaultTaxRate(String(t.defaultTaxRate || 13.8));
+    setDefaultTaxRate(String(t.defaultTaxRate || 18));
     setSignatoryName(t.signatureInfo.signatoryName);
     setSignatoryDesignation(t.signatureInfo.signatoryDesignation);
     setFooterText(t.footerText || '');
@@ -192,7 +192,7 @@ export const QuotationTemplatesModal: React.FC<QuotationTemplatesModalProps> = (
       defaultTerms: termsArray,
       defaultConditions: conditionsArray,
       defaultValidityDays: Number(validityDays) || 15,
-      defaultTaxRate: Number(defaultTaxRate) || 13.8,
+      defaultTaxRate: Number(defaultTaxRate) || 18,
       signatureInfo: {
         signatoryName: signatoryName.trim(),
         signatoryDesignation: signatoryDesignation.trim(),
@@ -223,23 +223,23 @@ export const QuotationTemplatesModal: React.FC<QuotationTemplatesModalProps> = (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-navy-950/85 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
       <div className="bg-card border border-border rounded-xl shadow-2xl max-w-4xl w-full my-4 flex flex-col max-h-[92vh] overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 bg-navy-900 border-b border-border flex items-center justify-between">
+        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-solar-500/10 border border-solar-500/20 text-solar-400">
+            <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-600">
               <FileText className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-foreground">
+              <h2 className="text-base font-bold text-slate-900">
                 Quotation Templates Management
               </h2>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-slate-500">
                 Configure corporate branding, commercial terms, composite tax rates, and authorized signatories.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-secondary/60 transition-colors"
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -550,19 +550,19 @@ export const QuotationTemplatesModal: React.FC<QuotationTemplatesModalProps> = (
               </div>
 
               {/* Form Buttons */}
-              <div className="pt-4 border-t border-border flex items-center justify-end gap-3">
+              <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setIsCreating(false)}
                   disabled={isSubmitting}
-                  className="px-4 py-2 rounded-md bg-secondary text-xs font-semibold text-foreground hover:bg-secondary/80 transition-colors"
+                  className="px-4 py-2 rounded-md bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
                 >
                   Back to Templates
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="flex items-center gap-2 px-5 py-2 rounded-md bg-solar-500 hover:bg-solar-400 text-navy-950 font-bold text-xs shadow-md shadow-solar-500/20 transition-all disabled:opacity-50"
+                  className="flex items-center gap-2 px-5 py-2 rounded-md bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition-all disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? (
                     <>

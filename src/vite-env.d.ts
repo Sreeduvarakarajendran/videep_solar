@@ -7,3 +7,7 @@ declare global {
     electronAPI?: ElectronAPI;
   }
 }
+
+declare module 'electron-updater' {
+  export const autoUpdater: any;
+}

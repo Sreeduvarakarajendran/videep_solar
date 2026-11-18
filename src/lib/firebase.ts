@@ -5,6 +5,7 @@ import {
   getFirestore,
   persistentLocalCache, 
   persistentMultipleTabManager,
+  memoryLocalCache,
   connectFirestoreEmulator,
   Firestore
 } from 'firebase/firestore';
@@ -40,18 +41,31 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 // Initialize Auth
 export const auth = getAuth(app);
 
-// Initialize Firestore with IndexedDB Offline Persistence for Desktop
+// Initialize Firestore with Robust Single-Tab Persistence (avoids multi-tab sync assertion crash in Firebase 10.x)
 let firestoreInstance: Firestore;
+const isBrowser = typeof window !== 'undefined';
+
 try {
-  firestoreInstance = initializeFirestore(app, {
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
-    }),
-    ignoreUndefinedProperties: true,
-  });
+  firestoreInstance = isBrowser 
+    ? initializeFirestore(app, {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+        ignoreUndefinedProperties: true,
+      })
+    : initializeFirestore(app, {
+        localCache: memoryLocalCache(),
+        ignoreUndefinedProperties: true,
+      });
 } catch {
-  // Fallback if multiple initializations occur during hot reload
-  firestoreInstance = getFirestore(app);
+  try {
+    firestoreInstance = getFirestore(app);
+  } catch {
+    firestoreInstance = initializeFirestore(app, {
+      localCache: memoryLocalCache(),
+      ignoreUndefinedProperties: true,
+    });
+  }
 }
 
 export const db = firestoreInstance;

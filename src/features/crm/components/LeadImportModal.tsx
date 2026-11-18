@@ -165,6 +165,18 @@ export const LeadImportModal: React.FC<LeadImportModalProps> = ({
       setErrorMsg('Please map both "Name" and "Phone Number" columns.');
       return;
     }
+    if (!mapping.systemTypeColumn) {
+      setErrorMsg('Please map the mandatory "System Type" column.');
+      return;
+    }
+    if (!mapping.cityColumn && !mapping.addressColumn) {
+      setErrorMsg('Please map a mandatory "Location" column (City or Address).');
+      return;
+    }
+    if (!mapping.discomColumn) {
+      setErrorMsg('Please map the mandatory "DISCOM Name" column.');
+      return;
+    }
 
     setErrorMsg(null);
     setLoading(true);
@@ -465,18 +477,54 @@ export const LeadImportModal: React.FC<LeadImportModalProps> = ({
                     </select>
                   </div>
 
-                  {/* EB Bill (Required for Solar Flow) */}
+                  {/* System Type (Mandatory) */}
                   <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-300 space-y-1.5">
                     <label className="font-bold text-slate-900 flex items-center justify-between">
-                      <span>EB Bill / Consumer Number *</span>
-                      <span className="text-[10px] text-amber-700 font-bold">Required</span>
+                      <span>System Type *</span>
+                      <span className="text-[10px] text-rose-600 font-bold">Required</span>
+                    </label>
+                    <select
+                      value={mapping.systemTypeColumn || ''}
+                      onChange={(e) => setMapping(prev => ({ ...prev, systemTypeColumn: e.target.value || undefined }))}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-input text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-solar-500/50 focus:border-solar-500 transition-all shadow-xs"
+                    >
+                      <option value="">Select Excel Column</option>
+                      {parsedData.headers.map(h => (
+                        <option key={h} value={h}>{h}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* DISCOM Name (Mandatory) */}
+                  <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-300 space-y-1.5">
+                    <label className="font-bold text-slate-900 flex items-center justify-between">
+                      <span>DISCOM Name *</span>
+                      <span className="text-[10px] text-rose-600 font-bold">Required</span>
+                    </label>
+                    <select
+                      value={mapping.discomColumn || ''}
+                      onChange={(e) => setMapping(prev => ({ ...prev, discomColumn: e.target.value || undefined }))}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-input text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-solar-500/50 focus:border-solar-500 transition-all shadow-xs"
+                    >
+                      <option value="">Select Excel Column</option>
+                      {parsedData.headers.map(h => (
+                        <option key={h} value={h}>{h}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* EB Bill / Consumer Number */}
+                  <div className="p-3 rounded-xl bg-secondary/30 border border-border space-y-1.5">
+                    <label className="font-bold text-slate-900 flex items-center justify-between">
+                      <span>EB Bill / Consumer Number</span>
+                      <span className="text-[10px] text-slate-500 font-normal">Recommended</span>
                     </label>
                     <select
                       value={mapping.ebBillColumn || ''}
                       onChange={(e) => setMapping(prev => ({ ...prev, ebBillColumn: e.target.value || undefined }))}
                       className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-input text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-solar-500/50 focus:border-solar-500 transition-all shadow-xs"
                     >
-                      <option value="">Select Excel Column</option>
+                      <option value="">-- None / Do not map --</option>
                       {parsedData.headers.map(h => (
                         <option key={h} value={h}>{h}</option>
                       ))}
@@ -501,15 +549,33 @@ export const LeadImportModal: React.FC<LeadImportModalProps> = ({
                     </select>
                   </div>
 
-                  {/* City */}
-                  <div className="p-3 rounded-xl bg-secondary/30 border border-border space-y-1.5">
-                    <label className="font-bold text-slate-700">City</label>
+                  {/* City (Location Required: City or Address) */}
+                  <div className="p-3 rounded-xl bg-amber-50/40 border border-amber-200 space-y-1.5">
+                    <label className="font-bold text-slate-900 flex items-center justify-between">
+                      <span>City / District *</span>
+                      <span className="text-[10px] text-amber-700 font-bold">Location</span>
+                    </label>
                     <select
                       value={mapping.cityColumn || ''}
                       onChange={(e) => setMapping(prev => ({ ...prev, cityColumn: e.target.value || undefined }))}
                       className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-input text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-solar-500/50 focus:border-solar-500 transition-all shadow-xs"
                     >
-                      <option value="">-- None / Do not map --</option>
+                      <option value="">-- Select Excel Column --</option>
+                      {parsedData.headers.map(h => (
+                        <option key={h} value={h}>{h}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* State */}
+                  <div className="p-3 rounded-xl bg-secondary/30 border border-border space-y-1.5">
+                    <label className="font-bold text-slate-700">State</label>
+                    <select
+                      value={mapping.stateColumn || ''}
+                      onChange={(e) => setMapping(prev => ({ ...prev, stateColumn: e.target.value || undefined }))}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-input text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-solar-500/50 focus:border-solar-500 transition-all shadow-xs"
+                    >
+                      <option value="">-- None / Default State --</option>
                       {parsedData.headers.map(h => (
                         <option key={h} value={h}>{h}</option>
                       ))}
@@ -517,11 +583,29 @@ export const LeadImportModal: React.FC<LeadImportModalProps> = ({
                   </div>
 
                   {/* Address */}
-                  <div className="p-3 rounded-xl bg-secondary/30 border border-border space-y-1.5">
-                    <label className="font-bold text-slate-700">Address / Location</label>
+                  <div className="p-3 rounded-xl bg-amber-50/40 border border-amber-200 space-y-1.5">
+                    <label className="font-bold text-slate-900 flex items-center justify-between">
+                      <span>Address / Location *</span>
+                      <span className="text-[10px] text-amber-700 font-bold">Location</span>
+                    </label>
                     <select
                       value={mapping.addressColumn || ''}
                       onChange={(e) => setMapping(prev => ({ ...prev, addressColumn: e.target.value || undefined }))}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-input text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-solar-500/50 focus:border-solar-500 transition-all shadow-xs"
+                    >
+                      <option value="">-- Select Excel Column --</option>
+                      {parsedData.headers.map(h => (
+                        <option key={h} value={h}>{h}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Pincode */}
+                  <div className="p-3 rounded-xl bg-secondary/30 border border-border space-y-1.5">
+                    <label className="font-bold text-slate-700">Pincode</label>
+                    <select
+                      value={mapping.pincodeColumn || ''}
+                      onChange={(e) => setMapping(prev => ({ ...prev, pincodeColumn: e.target.value || undefined }))}
                       className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-input text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-solar-500/50 focus:border-solar-500 transition-all shadow-xs"
                     >
                       <option value="">-- None / Do not map --</option>
@@ -653,15 +737,13 @@ export const LeadImportModal: React.FC<LeadImportModalProps> = ({
                 </div>
               </div>
 
-              {/* Automatic Sales Distribution Note */}
+              {/* Telecalling Queue Routing Note */}
               <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 flex items-start gap-3 text-xs">
                 <Users className="h-5 w-5 text-indigo-600 shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <span className="font-bold text-slate-900 block">Automatic Round-Robin Sales Assignment</span>
+                  <span className="font-bold text-slate-900 block">Telecalling Queue Routing</span>
                   <p className="text-slate-600 text-[11px]">
-                    {validationResult.eligibleSalesCount > 0 
-                      ? `${validationResult.validRowsCount} valid leads will be automatically distributed evenly among ${validationResult.eligibleSalesCount} active sales team member(s) with notifications sent to their dashboard.`
-                      : 'No active sales team members found. Leads will be imported in UNASSIGNED status and flagged for Admin attention.'}
+                    {validationResult.validRowsCount} valid lead(s) with verified System Type, Location, and DISCOM will enter the <strong>Telecalling Queue</strong> (status: NEW) for customer contact and Sales assignment, with one consolidated notification sent to Telecalling.
                   </p>
                 </div>
               </div>
@@ -761,7 +843,14 @@ export const LeadImportModal: React.FC<LeadImportModalProps> = ({
               <button
                 type="button"
                 onClick={handleProceedToValidation}
-                disabled={loading || !mapping.nameColumn || !mapping.phoneColumn}
+                disabled={
+                  loading ||
+                  !mapping.nameColumn ||
+                  !mapping.phoneColumn ||
+                  !mapping.systemTypeColumn ||
+                  !mapping.discomColumn ||
+                  (!mapping.cityColumn && !mapping.addressColumn)
+                }
                 className="flex items-center gap-2 px-5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 active:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-xs shadow-xs transition-all cursor-pointer disabled:opacity-50"
               >
                 <span>Validate & Preview</span>

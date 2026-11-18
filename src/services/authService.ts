@@ -15,6 +15,7 @@ import {
   getDocs
 } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
+import { localTestStore } from './localTestStore';
 import { 
   UserProfile, 
   Organization, 
@@ -29,7 +30,8 @@ export const authService = {
    * Sign in with Email and Password
    */
   async login(email: string, pass: string) {
-    const userCredential = await signInWithEmailAndPassword(auth, email, pass);
+    // Authentication is always performed by Firebase Auth (never bypassed locally).
+    const userCredential = await signInWithEmailAndPassword(auth, email.trim(), pass);
     return userCredential.user;
   },
 
@@ -58,6 +60,10 @@ export const authService = {
    * Fetch user profile from Firestore
    */
   async getUserProfile(uid: string): Promise<UserProfile | null> {
+    if (localTestStore.isTestModeActive()) {
+      const users = localTestStore.getUsers();
+      return users.find(u => u.uid === uid || u.id === uid) || null;
+    }
     const docRef = doc(db, 'users', uid);
     const snap = await getDoc(docRef);
     if (!snap.exists()) return null;
@@ -86,6 +92,9 @@ export const authService = {
    * Fetch organization details
    */
   async getOrganization(orgId: string): Promise<Organization | null> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getOrganization(orgId);
+    }
     const docRef = doc(db, 'organizations', orgId);
     const snap = await getDoc(docRef);
     if (!snap.exists()) return null;
@@ -93,9 +102,28 @@ export const authService = {
   },
 
   /**
+   * Update organization details
+   */
+  async updateOrganization(orgId: string, updates: Partial<Organization>): Promise<Organization> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.updateOrganization(orgId, updates);
+    }
+    const docRef = doc(db, 'organizations', orgId);
+    await updateDoc(docRef, {
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    });
+    const snap = await getDoc(docRef);
+    return { id: snap.id, ...snap.data() } as Organization;
+  },
+
+  /**
    * Fetch all users belonging to an organization
    */
   async getOrganizationUsers(orgId: string): Promise<UserProfile[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getUsers(orgId);
+    }
     const usersRef = collection(db, 'users');
     const q = query(usersRef, where('organizationId', '==', orgId));
     const snap = await getDocs(q);
@@ -125,6 +153,9 @@ export const authService = {
    * Fetch all role definitions for an organization
    */
   async getRoles(orgId: string): Promise<RoleDefinition[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getRoles(orgId);
+    }
     const rolesRef = collection(db, 'roles');
     const q = query(rolesRef, where('organizationId', '==', orgId));
     const snap = await getDocs(q);
@@ -150,6 +181,9 @@ export const authService = {
    * Update role permissions in Firestore
    */
   async updateRolePermissions(roleId: string, orgId: string, roleName: SystemRole, permissions: PermissionKey[]) {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.updateRolePermissions(roleId, orgId, roleName, permissions);
+    }
     const docRef = doc(db, 'roles', roleId);
     await setDoc(docRef, {
       organizationId: orgId,
@@ -160,9 +194,22 @@ export const authService = {
   },
 
   /**
+   * Reset role permissions to factory baseline
+   */
+  async resetRolePermissionsToDefault(orgId: string): Promise<RoleDefinition[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.resetRolePermissionsToDefault(orgId);
+    }
+    return [];
+  },
+
+  /**
    * Update a user profile
    */
   async updateUserProfile(uid: string, updates: Partial<UserProfile>) {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.updateUser(uid, updates);
+    }
     const docRef = doc(db, 'users', uid);
     await updateDoc(docRef, {
       ...updates,
@@ -174,6 +221,9 @@ export const authService = {
    * Create or provision a new user in organization
    */
   async createUserProfile(user: Omit<UserProfile, 'createdAt' | 'updatedAt'>) {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.createUser(user);
+    }
     const docRef = doc(db, 'users', user.uid);
     const now = new Date().toISOString();
     const profileData: UserProfile = {
@@ -183,5 +233,15 @@ export const authService = {
     };
     await setDoc(docRef, profileData, { merge: true });
     return profileData;
+  },
+
+  /**
+   * Synchronize pre-configured staff directory
+   */
+  async syncPreconfiguredStaff(orgId: string): Promise<UserProfile[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.syncPreconfiguredStaff(orgId);
+    }
+    return [];
   }
 };

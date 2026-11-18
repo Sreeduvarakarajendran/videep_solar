@@ -1,0 +1,67 @@
+name: Mobile OTA Update Pipeline (Expo EAS)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile-app/src/**'
+      - 'mobile-app/app/**'
+      - 'mobile-app/assets/**'
+      - 'mobile-app/package.json'
+      - 'mobile-app/package-lock.json'
+  workflow_dispatch:
+    inputs:
+      update_message:
+        description: 'OTA Update description message'
+        required: false
+        default: 'Production OTA update via GitHub Actions'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ota-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-ota-update:
+    name: Publish Expo EAS OTA Update
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: 1. Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 2. Set up Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: mobile-app/package-lock.json
+
+      - name: 3. Set up Expo & EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: 4. Install mobile dependencies
+        working-directory: mobile-app
+        run: npm ci
+
+      - name: 5. Typecheck mobile code
+        working-directory: mobile-app
+        run: npm run typecheck
+
+      - name: 6. Run mobile test suite
+        working-directory: mobile-app
+        run: npm test
+
+      - name: 7. Publish EAS OTA Update to Production Channel
+        working-directory: mobile-app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          npx eas-cli update --channel production --message "${{ github.event.inputs.update_message || github.event.head_commit.message || 'Production OTA update' }}" --non-interactive

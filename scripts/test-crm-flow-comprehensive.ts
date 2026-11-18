@@ -271,7 +271,7 @@ const opportunity: Opportunity = {
   leadReference: wonLead.leadNumber,
   leadId: wonLead.id,
   estimatedValue: wonLead.estimatedValue,
-  products: wonLead.productInterest,
+  products: [wonLead.productInterest],
   expectedClosingDate: '2024-11-30',
   assignedSalespersonId: salesRep.uid,
   assignedSalespersonName: salesRep.name,

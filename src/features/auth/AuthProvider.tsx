@@ -1,10 +1,13 @@
 import React, { useEffect } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { UserProfile, Organization, RoleDefinition, DEFAULT_ROLE_PERMISSIONS } from '@/types';
+import { isSuperAdminEmail, SUPER_ADMIN_DISPLAY_NAME } from '@/config/superAdmin';
+
+const VALID_ROLES = ['ADMIN', 'SALES', 'TELECALLING', 'ACCOUNTS', 'INVENTORY', 'MANAGER', 'TECHNICAL'] as const;
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { setAuthUser, setProfile, setOrganization, setPermissions, setLoading, setError, reset } = useAuthStore();
@@ -33,8 +36,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     setLoading(true);
 
+    // Timeout safety fallback: Never leave the app stuck in infinite loading spinner
+    const safetyTimeout = setTimeout(() => {
+      if (useAuthStore.getState().isLoading) {
+        console.warn('Auth state hydration timed out; revealing UI');
+        useAuthStore.getState().setLoading(false);
+      }
+    }, 3500);
+
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!firebaseUser) {
+        clearTimeout(safetyTimeout);
         reset();
         return;
       }
@@ -42,24 +54,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         setAuthUser(firebaseUser);
 
-        // Fetch User Profile Document
+        // Fetch User Profile Document & Firebase Custom Claims (never trust frontend-supplied role)
+        const tokenResult = await firebaseUser.getIdTokenResult().catch(() => null);
+        const claimRoleRaw = tokenResult?.claims?.role ? String(tokenResult.claims.role).toUpperCase().trim() : '';
+        const claimOrgId = tokenResult?.claims?.orgId ? String(tokenResult.claims.orgId).trim() : '';
+
         const userDocRef = doc(db, 'users', firebaseUser.uid);
         const userSnapshot = await getDoc(userDocRef);
 
-        if (userSnapshot.exists()) {
-          const rawData = userSnapshot.data();
+        if (userSnapshot.exists() || (claimRoleRaw && claimOrgId)) {
+          const rawData = userSnapshot.exists() ? userSnapshot.data() : {};
+          let resolvedRoleRaw = String(rawData.role || claimRoleRaw || '').toUpperCase().trim();
+          if (resolvedRoleRaw === 'TECHNICIAN') resolvedRoleRaw = 'TECHNICAL';
+          const resolvedOrgId = String(rawData.organizationId || claimOrgId || '').trim();
+          const isActive = rawData.active !== false && rawData.status !== 'SUSPENDED' && rawData.status !== 'INACTIVE';
+
+          if (!VALID_ROLES.includes(resolvedRoleRaw as any)) {
+            await signOut(auth);
+            reset();
+            setError('Access denied: No valid role assigned to your account. Please contact your administrator.');
+            return;
+          }
+          if (!resolvedOrgId) {
+            await signOut(auth);
+            reset();
+            setError('Access denied: Account has no active organization membership.');
+            return;
+          }
+          if (!isActive) {
+            await signOut(auth);
+            reset();
+            setError('Access denied: Your account has been deactivated or suspended.');
+            return;
+          }
+
+          const typedRole = resolvedRoleRaw as UserProfile['role'];
           const profileData: UserProfile = {
             uid: firebaseUser.uid,
             id: firebaseUser.uid,
-            organizationId: rawData.organizationId || 'org_videep_solar_main',
-            name: rawData.name || rawData.displayName || firebaseUser.displayName || 'Videep Admin',
-            displayName: rawData.name || rawData.displayName || firebaseUser.displayName || 'Videep Admin',
+            organizationId: resolvedOrgId,
+            name: rawData.name || rawData.displayName || firebaseUser.displayName || 'Videep User',
+            displayName: rawData.name || rawData.displayName || firebaseUser.displayName || 'Videep User',
             email: rawData.email || firebaseUser.email || '',
-            phone: rawData.phone || rawData.phoneNumber || '+91 98250 12345',
-            phoneNumber: rawData.phone || rawData.phoneNumber || '+91 98250 12345',
-            roleId: rawData.roleId || 'role_admin',
-            role: rawData.role || 'ADMIN',
-            active: rawData.active !== undefined ? Boolean(rawData.active) : true,
+            phone: rawData.phone || rawData.phoneNumber || '',
+            phoneNumber: rawData.phone || rawData.phoneNumber || '',
+            roleId: rawData.roleId || `role_${typedRole.toLowerCase()}`,
+            role: typedRole,
+            active: true,
             status: rawData.status || 'ACTIVE',
             allowedLocationIds: rawData.allowedLocationIds || [],
             lastLoginAt: new Date().toISOString(),
@@ -92,7 +133,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
         } else {
-          // Auto-provision initial Admin & Organization profile in Firestore
+          // No profile document. Only the designated Primary Super Administrator may be
+          // bootstrapped automatically; every other account must be provisioned by an admin.
+          if (!isSuperAdminEmail(firebaseUser.email)) {
+            await signOut(auth);
+            reset();
+            setError('Your account has not been provisioned. Please contact your administrator.');
+            return;
+          }
+
+          // Bootstrap Primary Super Administrator & Organization profile in Firestore
           const defaultOrgId = 'org_videep_solar_main';
           const defaultOrg: Organization = {
             id: defaultOrgId,
@@ -140,9 +190,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             uid: firebaseUser.uid,
             id: firebaseUser.uid,
             organizationId: defaultOrgId,
-            name: firebaseUser.displayName || (firebaseUser.email?.split('@')[0] ?? 'Admin User'),
-            displayName: firebaseUser.displayName || (firebaseUser.email?.split('@')[0] ?? 'Admin User'),
-            email: firebaseUser.email || 'admin@videepsolar.com',
+            name: firebaseUser.displayName || SUPER_ADMIN_DISPLAY_NAME,
+            displayName: firebaseUser.displayName || SUPER_ADMIN_DISPLAY_NAME,
+            email: firebaseUser.email || '',
             phone: '+91 98250 12345',
             phoneNumber: '+91 98250 12345',
             roleId: 'role_admin',
@@ -180,11 +230,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.error('Error hydrating auth state:', err);
         setError(err instanceof Error ? err.message : 'Authentication failed');
       } finally {
+        clearTimeout(safetyTimeout);
         setLoading(false);
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      clearTimeout(safetyTimeout);
+      unsubscribe();
+    };
   }, [setAuthUser, setProfile, setOrganization, setPermissions, setLoading, setError, reset]);
 
   return <>{children}</>;

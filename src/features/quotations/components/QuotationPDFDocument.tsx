@@ -1,347 +1,335 @@
 import React from 'react';
-import logoImg from '@/assets/logo.png';
 import { Quotation, QuotationTemplate } from '@/types';
+import { formatCurrencyINR } from '@/lib/utils';
+import { sanitizeText } from '@/lib/sanitizer';
+
+// Official 5-Page Quotation Template Assets
+import page1Img from '@/assets/quotation-template/page1.png';
+import page2Img from '@/assets/quotation-template/page2.jpg';
+import page3Img from '@/assets/quotation-template/page3.jpg';
+import page4Img from '@/assets/quotation-template/page4.jpg';
+import page5Img from '@/assets/quotation-template/page5.jpg';
 
 interface QuotationPDFDocumentProps {
   quotation: Quotation;
   template?: QuotationTemplate | null;
+  activePage?: number; // 0 for all pages, or 1..5 for single page view
 }
 
 export const QuotationPDFDocument: React.FC<QuotationPDFDocumentProps> = ({
   quotation,
   template,
+  activePage = 0,
 }) => {
   const company = template?.companyInfo || {
-    name: 'VIDEEP SOLAR SYSTEMS PRIVATE LIMITED',
-    tagline: 'Leading Solar EPC, Rooftop Power Plants & Energy Solutions',
-    address: '402, Titanium City Centre, Anand Nagar Road, Prahlad Nagar, Ahmedabad, Gujarat - 380015',
-    phone: '+91 98250 12345 / +91 79 4001 2345',
-    email: 'sales@videepsolar.com',
-    website: 'https://videepsolar.com',
-    gstin: '24AAACV1234A1Z7',
-    pan: 'AAACV1234A',
-    bankDetails: {
-      bankName: 'HDFC Bank Ltd',
-      accountName: 'VIDEEP SOLAR SYSTEMS PVT LTD',
-      accountNumber: '50200088992211',
-      ifscCode: 'HDFC0001234',
-      branch: 'Prahlad Nagar Branch, Ahmedabad',
-    },
+    name: 'VIDEEP SOLAR SYSTEMS',
+    address: 'Saravanampatti, Coimbatore, Tamil Nadu',
+    phone: '99244010555 / 7010024251',
+    email: 'balravi.operations@videepsolar.com',
+    gstin: '33AWHPJ4746N1Z6',
   };
 
-  const termsList = quotation.termsAndConditions
-    ? quotation.termsAndConditions.split('\n').filter(t => t.trim())
-    : template?.defaultTerms || [
-        '20% Advance on order confirmation, 70% against delivery of modules & inverters, 10% post-commissioning & net-metering.',
-        '25-Year Performance Warranty on Solar PV Modules (Tier-1 Mono PERC), 5-Year Standard Inverter Warranty.',
-        'Net metering liaison with state DISCOM included as per Solar Policy.',
-      ];
+  // Derive dynamic values
+  const customerName = sanitizeText(quotation.customerName || 'Client Name');
+  const customerPhone = quotation.customerPhone || 'N/A';
+  const customerEmail = quotation.customerEmail || '—';
+  const town = quotation.town || quotation.customerAddress || 'Coimbatore, Tamil Nadu';
+  const consumerNumber = quotation.consumerNumber || (quotation as any).ebBill || '095780101519';
+  const plantSize = quotation.plantSize || '4.3 kW';
+  const structureType = quotation.structureType || 'GI Mounting Structure';
+  const solarType = quotation.solarType || 'On-Grid Subsidy Solar Power Plant';
+  const phase = quotation.phase || '3 Phase, 10 KW';
 
-  const signatory = template?.signatureInfo || {
-    signatoryName: 'Authorized Solar Engineering Signatory',
-    signatoryDesignation: 'Head of Commercial & EPC Projects',
+  // Cost calculations
+  const subtotal = quotation.subtotal || quotation.taxableAmount || (quotation.grandTotal ? Math.round(quotation.grandTotal / 1.138) : 0);
+  const ebCharge = quotation.ebCharge || 0;
+  const grandTotal = quotation.grandTotal || 0;
+  const nationalSubsidy = quotation.nationalSubsidy !== undefined ? quotation.nationalSubsidy : 78000;
+  const stateSubsidy = quotation.stateSubsidy !== undefined ? quotation.stateSubsidy : 22000;
+  const totalSubsidy = nationalSubsidy + stateSubsidy;
+  const netCost = quotation.netCost !== undefined ? quotation.netCost : Math.max(0, grandTotal - totalSubsidy);
+
+  // BOM quantities from items & Page 3 product specifications
+  const p3 = quotation.page3ProductDetails;
+  const moduleItem = quotation.items?.find(it => 
+    it.productName?.toLowerCase().includes('module') || 
+    it.productName?.toLowerCase().includes('panel')
+  );
+  const modulesQty = p3?.solarModules?.quantity ?? (moduleItem?.quantity || 7);
+
+  const inverterItem = quotation.items?.find(it => 
+    it.productName?.toLowerCase().includes('inverter')
+  );
+  const inverterQty = p3?.solarInverter?.quantity ?? (inverterItem?.quantity || 1);
+
+  const showPage = (pageNum: number) => {
+    return activePage === 0 || activePage === pageNum;
   };
-
-  const footer = template?.footerText || 
-    'CIN: U40106GJ2020PTC112345 • ISO 9001:2015 Certified Clean Energy Systems Provider • GEDA Channel Partner';
 
   return (
-    <div id="quotation-print-area" className="bg-white text-slate-900 p-8 sm:p-12 max-w-4xl mx-auto shadow-2xl print:shadow-none print:p-0 print:max-w-none text-xs font-sans border border-slate-200 print:border-none">
-      {/* 1. Header with Logo & Company Branding */}
-      <div className="flex flex-col sm:flex-row justify-between items-start pb-6 border-b-2 border-amber-500 gap-4">
-        <div className="space-y-1.5 max-w-md">
-          <div className="flex items-center gap-3">
-            <img 
-              src={logoImg} 
-              alt="Videep Solar" 
-              className="h-12 w-auto object-contain"
-            />
-            <div>
-              <h1 className="text-base font-black tracking-tight text-slate-950 uppercase leading-none">
-                {company.name}
-              </h1>
-              {company.tagline && (
-                <p className="text-[10px] text-amber-600 font-bold tracking-wide mt-0.5">
-                  {company.tagline}
-                </p>
-              )}
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-600 leading-relaxed pt-1">
-            {company.address}
-          </p>
-          <div className="text-[10px] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5 font-medium">
-            <span>Phone: {company.phone}</span>
-            <span>•</span>
-            <span>Email: {company.email}</span>
-            {company.website && (
-              <>
-                <span>•</span>
-                <span>Web: {company.website}</span>
-              </>
+    <div 
+      id="quotation-print-area" 
+      className="w-full max-w-4xl mx-auto space-y-8 print:space-y-0 print:w-full print:max-w-none print:p-0 print:m-0"
+    >
+      {/* =========================================================================
+          PAGE 1: SOLAR QUOTATION — COVER, CUSTOMER DETAILS & FINANCIAL BREAKDOWN
+          ========================================================================= */}
+      {showPage(1) && (
+        <div 
+          className="quotation-page print-page relative w-full aspect-[682/1024] bg-white rounded-xl shadow-2xl overflow-hidden print:shadow-none print:rounded-none print:aspect-auto print:w-full print:h-[100vh] border border-slate-200 print:border-none select-text"
+          style={{ breakAfter: 'page', pageBreakAfter: 'always' }}
+        >
+          {/* Base Template Image */}
+          <img 
+            src={page1Img} 
+            alt="Quotation Page 1 Template" 
+            className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+          />
+
+          {/* Quotation Reference Badge (Top Right Sub-header) */}
+          <div className="absolute top-[2.2%] right-[4%] text-right font-sans text-[9px] sm:text-[10px] text-slate-700 bg-white/80 px-2 py-0.5 rounded shadow-xs backdrop-blur-xs">
+            <span className="font-bold text-slate-900">REF: {quotation.quotationNumber}</span>
+            {quotation.version && quotation.version > 1 && (
+              <span className="ml-1 text-amber-600 font-bold">(v{quotation.version})</span>
             )}
           </div>
-          <div className="text-[10px] font-mono text-slate-700 font-semibold pt-0.5">
-            <span>GSTIN: {company.gstin}</span>
-            {company.pan && <span className="ml-3">PAN: {company.pan}</span>}
+
+          {/* Dynamic Overlay 1: CUSTOMER DETAILS TABLE */}
+          {/* Column x starts at 44.5%, width 51%, with pl-2.5 so all 9 values start at the exact same horizontal position */}
+          {/* Row 1: Customer Name */}
+          <div 
+            className="absolute top-[25.78%] left-[44.5%] w-[51%] h-[2.73%] flex items-center pl-2.5 font-semibold text-slate-900 text-[10px] sm:text-xs truncate"
+            title={customerName}
+          >
+            <span className="truncate">{customerName}</span>
+          </div>
+
+          {/* Row 2: Mobile No. */}
+          <div 
+            className="absolute top-[28.61%] left-[44.5%] w-[51%] h-[2.64%] flex items-center pl-2.5 font-medium text-slate-900 text-[10px] sm:text-xs truncate"
+            title={customerPhone}
+          >
+            <span className="truncate">{customerPhone}</span>
+          </div>
+
+          {/* Row 3: Email ID */}
+          <div 
+            className="absolute top-[31.35%] left-[44.5%] w-[51%] h-[2.73%] flex items-center pl-2.5 font-medium text-slate-900 text-[10px] sm:text-xs truncate"
+            title={customerEmail}
+          >
+            <span className="truncate">{customerEmail}</span>
+          </div>
+
+          {/* Row 4: Town */}
+          <div 
+            className="absolute top-[34.18%] left-[44.5%] w-[51%] h-[2.73%] flex items-center pl-2.5 font-medium text-slate-900 text-[10px] sm:text-xs truncate"
+            title={town}
+          >
+            <span className="truncate">{town}</span>
+          </div>
+
+          {/* Row 5: Consumer No. */}
+          <div 
+            className="absolute top-[37.01%] left-[44.5%] w-[51%] h-[2.73%] flex items-center pl-2.5 font-semibold text-slate-900 text-[10px] sm:text-xs truncate"
+            title={consumerNumber}
+          >
+            <span className="truncate">{consumerNumber}</span>
+          </div>
+
+          {/* Row 6: Plant Size */}
+          <div 
+            className="absolute top-[39.84%] left-[44.5%] w-[51%] h-[2.73%] flex items-center pl-2.5 font-bold text-emerald-900 text-[10px] sm:text-xs truncate"
+            title={plantSize}
+          >
+            <span className="truncate">{plantSize}</span>
+          </div>
+
+          {/* Row 7: Structure Type */}
+          <div 
+            className="absolute top-[42.68%] left-[44.5%] w-[51%] h-[2.73%] flex items-center pl-2.5 font-medium text-slate-900 text-[10px] sm:text-xs truncate"
+            title={structureType}
+          >
+            <span className="truncate">{structureType}</span>
+          </div>
+
+          {/* Row 8: Solar Type */}
+          <div 
+            className="absolute top-[45.51%] left-[44.5%] w-[51%] h-[2.83%] flex items-center pl-2.5 font-medium text-slate-900 text-[10px] sm:text-xs truncate"
+            title={solarType}
+          >
+            <span className="truncate">{solarType}</span>
+          </div>
+
+          {/* Row 9: Phase */}
+          <div 
+            className="absolute top-[48.44%] left-[44.5%] w-[51%] h-[2.73%] flex items-center pl-2.5 font-medium text-slate-900 text-[10px] sm:text-xs truncate"
+            title={phase}
+          >
+            <span className="truncate">{phase}</span>
+          </div>
+
+          {/* Dynamic Overlay 2: COST DETAILS TABLE */}
+          {/* Row 1: Subtotal */}
+          <div className="absolute top-[56.54%] left-[56.5%] w-[39.5%] h-[3.32%] flex items-center justify-end pr-3 text-[10px] sm:text-xs font-sans font-semibold text-slate-900">
+            <span>{formatCurrencyINR(subtotal).replace('₹', '').trim()}</span>
+          </div>
+
+          {/* Row 2: EB Charge */}
+          <div className="absolute top-[59.96%] left-[56.5%] w-[39.5%] h-[3.03%] flex items-center justify-end pr-3 text-[10px] sm:text-xs font-sans font-medium text-slate-900">
+            <span>{ebCharge > 0 ? formatCurrencyINR(ebCharge).replace('₹', '').trim() : 'Included'}</span>
+          </div>
+
+          {/* Row 3: Grand Total */}
+          <div className="absolute top-[63.09%] left-[56.5%] w-[39.5%] h-[3.71%] flex items-center justify-end pr-3 text-xs sm:text-sm font-sans font-bold text-slate-950">
+            <span>{formatCurrencyINR(grandTotal).replace('₹', '').trim()}</span>
+          </div>
+
+          {/* Dynamic Overlay 3: SUBSIDY & NET COST TABLE */}
+          {/* Row 1: National Subsidy */}
+          <div className="absolute top-[71.88%] left-[56.5%] w-[39.5%] h-[3.32%] flex items-center justify-end pr-3 text-[10px] sm:text-xs font-sans font-semibold text-emerald-800">
+            <span>{formatCurrencyINR(nationalSubsidy).replace('₹', '').trim()}</span>
+          </div>
+
+          {/* Row 2: State Subsidy */}
+          <div className="absolute top-[75.29%] left-[56.5%] w-[39.5%] h-[3.12%] flex items-center justify-end pr-3 text-[10px] sm:text-xs font-sans font-semibold text-emerald-800">
+            <span>{stateSubsidy > 0 ? formatCurrencyINR(stateSubsidy).replace('₹', '').trim() : '0.00'}</span>
+          </div>
+
+          {/* Net Cost Highlight Box */}
+          <div className="absolute top-[78.52%] left-[56.5%] w-[39.5%] h-[4.30%] flex items-center justify-end pr-3 text-sm sm:text-base font-sans font-black text-slate-950">
+            <span>{formatCurrencyINR(netCost).replace('₹', '').trim()}</span>
+          </div>
+
+          {/* Dynamic Overlay 4: COMPANY DETAILS (Bottom Right) */}
+          <div className="absolute top-[88.3%] left-[64%] w-[31%] h-[2.3%] flex items-center text-slate-900 font-semibold text-[8px] sm:text-[10px] truncate font-sans">
+            <span>{company.address}</span>
+          </div>
+          <div className="absolute top-[91.0%] left-[64%] w-[31%] h-[2.3%] flex items-center font-sans font-bold text-slate-900 text-[8px] sm:text-[10px] truncate">
+            <span>{company.phone}</span>
+          </div>
+          <div className="absolute top-[93.7%] left-[64%] w-[31%] h-[2.3%] flex items-center text-slate-900 font-medium text-[8px] sm:text-[10px] truncate font-sans">
+            <span>{company.email}</span>
           </div>
         </div>
+      )}
 
-        {/* Quotation Metadata Badge */}
-        <div className="text-right sm:self-start bg-slate-50 p-3.5 rounded-lg border border-slate-200 min-w-[200px]">
-          <span className="text-[10px] font-bold text-amber-600 uppercase tracking-widest block">
-            COMMERCIAL QUOTATION
-          </span>
-          <div className="text-base font-black font-mono text-slate-900 pt-0.5">
-            {quotation.quotationNumber}
+      {/* =========================================================================
+          PAGE 2: WARRANTY — OFFICIAL TIER-1 POWER & SYSTEM PERFORMANCE GUARANTEE
+          ========================================================================= */}
+      {showPage(2) && (
+        <div 
+          className="quotation-page print-page relative w-full aspect-[682/1024] bg-white rounded-xl shadow-2xl overflow-hidden print:shadow-none print:rounded-none print:aspect-auto print:w-full print:h-[100vh] border border-slate-200 print:border-none"
+          style={{ breakAfter: 'page', pageBreakAfter: 'always' }}
+        >
+          <img 
+            src={page2Img} 
+            alt="Quotation Page 2 - Warranty" 
+            className="w-full h-full object-contain pointer-events-none"
+          />
+        </div>
+      )}
+
+      {/* =========================================================================
+          PAGE 3: PROPOSAL FOR SOLAR SYSTEM — EQUIPMENT BOM SPECIFICATION TABLE
+          ========================================================================= */}
+      {showPage(3) && (
+        <div 
+          className="quotation-page print-page relative w-full aspect-[682/1024] bg-white rounded-xl shadow-2xl overflow-hidden print:shadow-none print:rounded-none print:aspect-auto print:w-full print:h-[100vh] border border-slate-200 print:border-none"
+          style={{ breakAfter: 'page', pageBreakAfter: 'always' }}
+        >
+          <img 
+            src={page3Img} 
+            alt="Quotation Page 3 - Proposal BOM" 
+            className="w-full h-full object-contain pointer-events-none"
+          />
+
+          {/* Dynamic Plant Capacity in Header Banner (Centered seamlessly inside banner gap) */}
+          <div className="absolute top-[11.33%] left-[54.98%] w-[15.69%] h-[2.64%] flex items-center justify-center font-bold text-[#FFE600] text-xs sm:text-sm tracking-wide drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)] pointer-events-none select-none font-sans">
+            <span>{plantSize.toUpperCase().includes('KW') ? plantSize : `${plantSize} kW`}</span>
           </div>
-          <div className="text-[11px] text-slate-600 pt-1 space-y-0.5">
-            <div>
-              <span className="text-slate-500">Date:</span>{' '}
-              <span className="font-semibold text-slate-800">
-                {new Date(quotation.createdAt || Date.now()).toLocaleDateString('en-IN', {
-                  day: '2-digit',
-                  month: 'short',
-                  year: 'numeric'
-                })}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500">Valid Until:</span>{' '}
-              <span className="font-semibold text-amber-700">
-                {quotation.validUntil 
-                  ? new Date(quotation.validUntil).toLocaleDateString('en-IN', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric'
-                    })
-                  : '15 Days'}
-              </span>
-            </div>
-            {quotation.opportunityNumber && (
-              <div>
-                <span className="text-slate-500">Ref OPP:</span>{' '}
-                <span className="font-mono font-semibold text-slate-800">
-                  {quotation.opportunityNumber}
+
+          {/* Custom Page 3 Product Details Overlays for Modules & Inverter if specified */}
+          {p3?.solarModules && (
+            <div className="absolute top-[20.21%] left-[17.5%] w-[68%] h-[7.62%] flex items-center px-2 bg-white/95 text-[10px] sm:text-[11px] text-slate-900 pointer-events-none select-none font-sans overflow-hidden">
+              <div className="flex-1 pr-2 leading-tight">
+                <span className="font-bold text-slate-950 block truncate">
+                  {p3.solarModules.productName || 'Solar Modules'} {p3.solarModules.brand ? `(${p3.solarModules.brand})` : ''}
+                </span>
+                <span className="text-[9px] sm:text-[10px] text-slate-700 block truncate">
+                  {p3.solarModules.specifications || `${p3.solarModules.brand || ''} - ${p3.solarModules.model || ''} ${p3.solarModules.wattage || ''}`.trim()}
                 </span>
               </div>
-            )}
-            <div>
-              <span className="text-slate-500">Sales Rep:</span>{' '}
-              <span className="font-semibold text-slate-800">
-                {quotation.assignedSalespersonName}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Customer Information Block */}
-      <div className="my-6 p-4 rounded-lg bg-slate-50 border border-slate-200 flex flex-col sm:flex-row justify-between gap-4">
-        <div className="space-y-1">
-          <span className="text-[10px] font-bold text-amber-600 uppercase tracking-wider block">
-            QUOTATION ISSUED TO:
-          </span>
-          <h2 className="text-sm font-bold text-slate-950">
-            {quotation.customerName}
-          </h2>
-          {quotation.customerAddress && (
-            <p className="text-[11px] text-slate-600 leading-relaxed max-w-sm">
-              {quotation.customerAddress}
-            </p>
-          )}
-          <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3 pt-0.5 font-medium">
-            <span>Phone: {quotation.customerPhone}</span>
-            {quotation.customerEmail && (
-              <>
-                <span>•</span>
-                <span>Email: {quotation.customerEmail}</span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="text-left sm:text-right font-mono text-[11px] space-y-1 sm:self-center">
-          {quotation.customerGstin && (
-            <div>
-              <span className="text-slate-500">Customer GSTIN:</span>{' '}
-              <span className="font-bold text-slate-900">{quotation.customerGstin}</span>
             </div>
           )}
-          {quotation.customerPan && (
-            <div>
-              <span className="text-slate-500">Customer PAN:</span>{' '}
-              <span className="font-semibold text-slate-800">{quotation.customerPan}</span>
+
+          {p3?.solarInverter && (
+            <div className="absolute top-[28.12%] left-[17.5%] w-[68%] h-[6.54%] flex items-center px-2 bg-white/95 text-[10px] sm:text-[11px] text-slate-900 pointer-events-none select-none font-sans overflow-hidden">
+              <div className="flex-1 pr-2 leading-tight">
+                <span className="font-bold text-slate-950 block truncate">
+                  {p3.solarInverter.productName || 'Solar Inverter'} {p3.solarInverter.brand ? `(${p3.solarInverter.brand})` : ''}
+                </span>
+                <span className="text-[9px] sm:text-[10px] text-slate-700 block truncate">
+                  {p3.solarInverter.specifications || `${p3.solarInverter.brand || ''} - ${p3.solarInverter.capacity || ''} ${p3.solarInverter.model || ''}`.trim()}
+                </span>
+              </div>
             </div>
           )}
-          <div>
-            <span className="text-slate-500">Status:</span>{' '}
-            <span className="font-bold px-2 py-0.5 rounded text-[10px] bg-amber-100 text-amber-800 border border-amber-300">
-              {quotation.status}
-            </span>
-          </div>
-        </div>
-      </div>
 
-      {/* 3. Products & Pricing Line Items Table */}
-      <div className="mb-6 overflow-hidden rounded-lg border border-slate-300">
-        <table className="w-full text-left text-[11px]">
-          <thead className="bg-slate-900 text-white font-bold text-[10px] uppercase tracking-wider">
-            <tr>
-              <th className="py-2.5 px-3 w-10 text-center">#</th>
-              <th className="py-2.5 px-3">Item & Technical Specification</th>
-              <th className="py-2.5 px-2 text-center w-16">HSN</th>
-              <th className="py-2.5 px-2 text-center w-14">Qty</th>
-              <th className="py-2.5 px-3 text-right w-24">Unit Price (₹)</th>
-              <th className="py-2.5 px-2 text-right w-16">Disc (%)</th>
-              <th className="py-2.5 px-2 text-right w-16">GST (%)</th>
-              <th className="py-2.5 px-3 text-right w-28">Amount (₹)</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {quotation.items.map((item, idx) => (
-              <tr key={item.id || idx} className="hover:bg-slate-50/50">
-                <td className="py-2.5 px-3 text-center text-slate-500 font-mono">
-                  {idx + 1}
-                </td>
-                <td className="py-2.5 px-3">
-                  <div className="font-bold text-slate-900">{item.productName}</div>
-                  {item.description && (
-                    <div className="text-[10px] text-slate-500 leading-relaxed mt-0.5">
-                      {item.description}
-                    </div>
-                  )}
-                </td>
-                <td className="py-2.5 px-2 text-center font-mono text-slate-600">
-                  {item.hsnSacCode || '8541'}
-                </td>
-                <td className="py-2.5 px-2 text-center font-semibold text-slate-900">
-                  {item.quantity}
-                </td>
-                <td className="py-2.5 px-3 text-right font-mono text-slate-700">
-                  {item.unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono text-slate-600">
-                  {(item.discount || 0) > 0 ? `${item.discount}%` : '-'}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono text-slate-600">
-                  {item.taxRate}%
-                </td>
-                <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                  {item.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* 4. Financial Calculation Summary & Bank Details */}
-      <div className="flex flex-col sm:flex-row justify-between items-start gap-6 pb-6 border-b border-slate-200">
-        {/* Bank & Payment Details */}
-        <div className="w-full sm:w-1/2 p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-          <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">
-            RTGS / NEFT / IMPS REMITTANCE DETAILS
-          </span>
-          {company.bankDetails ? (
-            <div className="text-[11px] font-mono text-slate-700 space-y-0.5">
-              <div>Bank: <span className="font-bold text-slate-900">{company.bankDetails.bankName}</span></div>
-              <div>Account Name: <span className="font-semibold text-slate-900">{company.bankDetails.accountName}</span></div>
-              <div>A/C Number: <span className="font-bold text-slate-900">{company.bankDetails.accountNumber}</span></div>
-              <div>IFSC Code: <span className="font-bold text-amber-800">{company.bankDetails.ifscCode}</span></div>
-              <div>Branch: <span className="text-slate-600">{company.bankDetails.branch}</span></div>
+          {/* Dynamic Quantity Column (All 10 rows with 100% identical Open Sans font, size, weight, and center alignment) */}
+          {[
+            { top: '20.21%', height: '7.62%', text: `${modulesQty} Nos` },
+            { top: '28.12%', height: '6.54%', text: `${inverterQty} Nos` },
+            { top: '35.06%', height: '7.32%', text: '1 No' },
+            { top: '42.68%', height: '7.42%', text: '1 No' },
+            { top: '50.39%', height: '7.32%', text: '1 No' },
+            { top: '58.11%', height: '4.98%', text: 'As Req' },
+            { top: '63.48%', height: '6.25%', text: plantSize.toUpperCase().includes('KW') ? plantSize : `${plantSize} kW` },
+            { top: '70.12%', height: '4.88%', text: 'As Req' },
+            { top: '75.39%', height: '4.88%', text: 'As Req' },
+            { top: '80.66%', height: '4.79%', text: '3 Nos' },
+          ].map((item, idx) => (
+            <div 
+              key={idx}
+              className="absolute left-[87.83%] w-[9.53%] flex items-center justify-center font-semibold text-slate-900 text-[11px] sm:text-[12.5px] tracking-tight leading-none pointer-events-none select-none font-sans"
+              style={{ top: item.top, height: item.height }}
+            >
+              <span>{item.text}</span>
             </div>
-          ) : (
-            <p className="text-[11px] text-slate-500">Contact accounting for direct bank payment details.</p>
-          )}
-          {quotation.notes && (
-            <div className="pt-2 border-t border-slate-200 text-[10px] text-slate-600">
-              <span className="font-bold text-slate-700">Project Notes: </span>
-              <span>{quotation.notes}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Calculation Table */}
-        <div className="w-full sm:w-1/2 max-w-sm ml-auto space-y-1.5 text-slate-700 text-[11px]">
-          <div className="flex justify-between py-1 border-b border-slate-100">
-            <span className="text-slate-600">Subtotal (Item Totals):</span>
-            <span className="font-mono font-semibold text-slate-900">
-              ₹{quotation.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-
-          <div className="flex justify-between py-1 border-b border-slate-100 text-emerald-700">
-            <span>Total Discount:</span>
-            <span className="font-mono font-semibold">
-              -₹{quotation.totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-
-          <div className="flex justify-between py-1 border-b border-slate-100 font-semibold text-slate-800">
-            <span>Taxable Amount:</span>
-            <span className="font-mono">
-              ₹{quotation.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-
-          <div className="flex justify-between py-1 border-b border-slate-100 text-slate-700">
-            <span>Total GST / Tax:</span>
-            <span className="font-mono font-semibold">
-              +₹{quotation.totalTax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-
-          <div className="flex justify-between py-2.5 px-3 bg-amber-500/10 rounded-md border border-amber-500/30 text-slate-950 font-bold text-sm mt-2">
-            <span className="uppercase tracking-tight text-xs font-black">Grand Total:</span>
-            <span className="font-mono font-black text-amber-700">
-              ₹{quotation.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-          <p className="text-[10px] text-right text-slate-500 italic pt-0.5">
-            Prices are in Indian Rupees (INR) inclusive of composite GST.
-          </p>
-        </div>
-      </div>
-
-      {/* 5. Terms & Conditions */}
-      <div className="my-6">
-        <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-900 mb-2">
-          TERMS & CONDITIONS:
-        </h3>
-        <ol className="list-decimal pl-4 space-y-1 text-[10px] text-slate-600 leading-relaxed">
-          {termsList.map((term, i) => (
-            <li key={i}>{term}</li>
           ))}
-        </ol>
-      </div>
-
-      {/* 6. Signature & Acceptance Block */}
-      <div className="mt-8 pt-4 flex flex-row justify-between items-end border-t border-slate-200">
-        <div className="space-y-4">
-          <p className="text-[10px] text-slate-500 font-medium">Customer Acceptance & Seal:</p>
-          <div className="h-10 w-44 border-b border-dashed border-slate-400"></div>
-          <p className="text-[10px] text-slate-700 font-semibold">Authorized Signature / Date</p>
         </div>
+      )}
 
-        <div className="text-right space-y-2">
-          <p className="text-[10px] text-slate-500 font-medium">For {company.name}</p>
-          <div className="h-10 flex items-center justify-end">
-            <span className="font-serif italic text-amber-800 text-sm font-bold opacity-80">
-              Videep Solar EPC Authority
-            </span>
-          </div>
-          <div>
-            <div className="text-[11px] font-bold text-slate-950">{signatory.signatoryName}</div>
-            <div className="text-[10px] text-slate-600">{signatory.signatoryDesignation}</div>
-          </div>
+      {/* =========================================================================
+          PAGE 4: PAYMENT TERMS & 14 COMMERCIAL TERMS & CONDITIONS
+          ========================================================================= */}
+      {showPage(4) && (
+        <div 
+          className="quotation-page print-page relative w-full aspect-[682/1024] bg-white rounded-xl shadow-2xl overflow-hidden print:shadow-none print:rounded-none print:aspect-auto print:w-full print:h-[100vh] border border-slate-200 print:border-none"
+          style={{ breakAfter: 'page', pageBreakAfter: 'always' }}
+        >
+          <img 
+            src={page4Img} 
+            alt="Quotation Page 4 - Payment Terms & Conditions" 
+            className="w-full h-full object-contain pointer-events-none"
+          />
         </div>
-      </div>
+      )}
 
-      {/* 7. Footer */}
-      <div className="mt-8 pt-3 border-t border-slate-200 text-center text-[9px] text-slate-500 font-medium tracking-tight">
-        {footer}
-      </div>
+      {/* =========================================================================
+          PAGE 5: BANK DETAILS, EXECUTIVE AUTHORIZATIONS & UPI QR CODE
+          ========================================================================= */}
+      {showPage(5) && (
+        <div 
+          className="quotation-page print-page relative w-full aspect-[682/1024] bg-white rounded-xl shadow-2xl overflow-hidden print:shadow-none print:rounded-none print:aspect-auto print:w-full print:h-[100vh] border border-slate-200 print:border-none"
+          style={{ breakAfter: 'auto' }}
+        >
+          <img 
+            src={page5Img} 
+            alt="Quotation Page 5 - Bank Details & Signatures" 
+            className="w-full h-full object-contain pointer-events-none"
+          />
+        </div>
+      )}
     </div>
   );
 };

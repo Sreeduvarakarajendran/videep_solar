@@ -2,55 +2,75 @@
 delete process.env.ELECTRON_RUN_AS_NODE;
 
 import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
 import electron from 'vite-plugin-electron'
 import path from 'path'
 
 // https://vitejs.dev/config/
-export default defineConfig({
-  plugins: [
-    react(),
-    electron([
-      {
-        // Main process entry file
-        entry: 'electron/main.ts',
-        onstart(options) {
-          options.startup()
-        },
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-            rollupOptions: {
-              external: ['electron'],
-            },
-          },
-        },
-      },
-      {
-        // Preload scripts entry file
-        entry: 'electron/preload.ts',
-        onstart(options) {
-          // Notify the Renderer-Process to reload the page when preload changes
-          options.reload()
-        },
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-            rollupOptions: {
-              external: ['electron'],
-            },
-          },
-        },
-      },
-    ]),
-  ],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
+export default defineConfig(({ command, mode }) => {
+  const isWebMode = Boolean(process.env.NO_ELECTRON) || mode === 'web';
+
+  return {
+    esbuild: {
+      jsx: 'automatic',
     },
-  },
-  server: {
-    port: 5173,
-    strictPort: true,
-  },
-})
+    plugins: [
+      ...(!isWebMode
+        ? [
+            electron([
+              {
+                // Main process entry file
+                entry: 'electron/main.ts',
+                onstart(options) {
+                  if (command === 'serve') {
+                    options.startup();
+                  }
+                },
+                vite: {
+                  build: {
+                    outDir: 'dist-electron',
+                    rollupOptions: {
+                      external: ['electron', 'electron-updater'],
+                    },
+                  },
+                },
+              },
+              {
+                // Preload scripts entry file
+                entry: 'electron/preload.ts',
+                onstart(options) {
+                  if (command === 'serve') {
+                    options.reload();
+                  }
+                },
+                vite: {
+                  build: {
+                    outDir: 'dist-electron',
+                    rollupOptions: {
+                      external: ['electron'],
+                      output: {
+                        format: 'cjs',
+                        entryFileNames: '[name].js',
+                      },
+                    },
+                  },
+                },
+              },
+            ]),
+          ]
+        : []),
+    ],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, './src'),
+        '@animate-ui/react/primitives/texts/counting-number': path.resolve(__dirname, './src/components/ui/counting-number.tsx'),
+      },
+    },
+    server: {
+      port: 5173,
+      strictPort: false,
+      watch: {
+        ignored: ['**/release/**', '**/dist/**', '**/dist-electron/**', '**/mobile-app/**'],
+      },
+    },
+  };
+});

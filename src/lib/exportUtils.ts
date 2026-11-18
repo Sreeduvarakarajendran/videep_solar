@@ -131,7 +131,7 @@ export function triggerPrintReport(params: {
         <title>${params.title} - ${params.organizationName || 'VIDEEP SOLAR SYSTEMS'}</title>
         <style>
           @page { size: A4 landscape; margin: 12mm; }
-          body { font-family: "Google Sans", "Google Sans Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #0f172a; margin: 0; padding: 20px; font-size: 11px; }
+          body { font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #0f172a; margin: 0; padding: 20px; font-size: 11px; }
           .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #f59e0b; padding-bottom: 12px; margin-bottom: 16px; }
           .company-name { font-size: 18px; font-weight: 800; color: #0f172a; text-transform: uppercase; }
           .report-title { font-size: 14px; font-weight: 700; color: #d97706; margin-top: 4px; }

@@ -38,6 +38,15 @@
     --ring: 38 92% 50%; /* solar gold focus ring */
 
     --radius: 0.5rem;
+
+    /* Root Button Design System Tokens (Derived strictly from :root palette) */
+    --btn-navy-top: 210 55% 24%;       /* #1b3d5e */
+    --btn-navy-bottom: 217 89% 14%;    /* #0b192c (--primary) */
+    --btn-navy-edge: 216 62% 7%;       /* #060e1a */
+    --btn-solar-top: 38 92% 50%;       /* #f59e0b (--accent) */
+    --btn-solar-bottom: 32 95% 44%;    /* #d97706 */
+    --btn-shadow-primary: hsl(var(--primary) / 0.28);
+    --btn-shadow-accent: hsl(var(--accent) / 0.42);
   }
 }
 
@@ -45,10 +54,20 @@
   * {
     @apply border-border;
   }
-  body {
+  html, body {
     @apply bg-background text-foreground font-sans;
+    font-family: 'Open Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     font-feature-settings: "rlig" 1, "calt" 1;
     user-select: none; /* Native desktop application feel */
+  }
+
+  input, button, select, textarea {
+    font-family: inherit;
+  }
+
+  /* Force Open Sans across all alphanumeric characters and numeric font-mono utilities */
+  code, kbd, samp, pre, .font-mono {
+    font-family: 'Open Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif !important;
   }
 
   /* Custom scrollbars for desktop */
@@ -65,5 +84,185 @@
   }
   ::-webkit-scrollbar-thumb:hover {
     background: hsl(var(--muted-foreground) / 0.5);
+  }
+
+  /* Reduced motion optimization: Respect OS preference without breaking layout or interactions */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* Official Tax Invoice Print Optimization (Single A4 Page Guarantee) */
+  @media print {
+    @page {
+      size: A4 portrait;
+      margin: 4mm;
+    }
+    body {
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+      background: white !important;
+    }
+    #tax-invoice-printable-doc {
+      border: none !important;
+      box-shadow: none !important;
+      padding: 0 !important;
+      margin: 0 auto !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+    }
+  }
+}
+
+/* ============================================================================
+   VIDEEP SOLAR BUTTON DESIGN SYSTEM (Reference-Inspired, Root-Color Palette)
+   High-performance, 0ms latency tactile button system inspired by modern
+   tactile design: Solar Gold gradients, Navy 3D bevels, Crisp White 3D
+   outlines, Emerald confirmation badges, and soft tinted accent pills.
+   Strictly preserves existing structure, layout, typography, tabs, and flow.
+   ============================================================================ */
+@layer utilities {
+  /* High-performance hardware-accelerated tactile press with 0ms click lag */
+  button {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:not(:disabled) {
+    transition: transform 0.05s cubic-bezier(0.2, 0, 0, 1), filter 0.08s ease, box-shadow 0.08s ease !important;
+    will-change: transform;
+  }
+
+  button:not(:disabled):active {
+    transform: translateY(1.5px) scale(0.98) !important;
+    transition: none !important; /* 0ms instant tactile click response */
+  }
+
+  button:focus-visible {
+    outline: 2px solid hsl(var(--ring)) !important;
+    outline-offset: 2px !important;
+  }
+
+  /* 1. PRIMARY SOLAR GRADIENT (Ref: "Know more >", "PLAY NOW", "Generate", "Dashboard") */
+  button:is([class*="bg-amber-500"], [class*="bg-amber-600"], [class*="bg-solar-500"], [class*="bg-solar-600"], [class*="from-amber-"], [class*="from-solar-"]):not([class*="text-left"]):not([class*="border-b-2"]):not([class*="p-1"]):not([class*="h-6"]) {
+    background-image: linear-gradient(135deg, hsl(var(--btn-solar-top)) 0%, hsl(var(--btn-solar-bottom)) 100%) !important;
+    color: #ffffff !important;
+    border: 1px solid hsl(38 92% 62% / 0.5) !important;
+    box-shadow: 0 3px 10px -2px var(--btn-shadow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
+  }
+
+  button:is([class*="bg-amber-500"], [class*="bg-amber-600"], [class*="bg-solar-500"], [class*="bg-solar-600"], [class*="from-amber-"], [class*="from-solar-"]):not([class*="text-left"]):not([class*="border-b-2"]):not(:disabled):hover {
+    filter: brightness(1.05);
+  }
+
+  /* 2. SOLID NAVY 3D TACTILE BUTTONS (Ref: "Add to cart", "Message" solid navy) */
+  button:is([class*="bg-navy-900"], [class*="bg-navy-800"], [class*="bg-primary"], [class*="bg-blue-600"], [class*="bg-blue-700"], [class*="bg-indigo-600"], [class*="bg-purple-600"], [class*="bg-slate-900"], [class*="bg-slate-800"]):not([class*="text-left"]):not([class*="border-b-2"]):not([class*="p-1"]):not([class*="h-6"]) {
+    background-image: linear-gradient(180deg, hsl(var(--btn-navy-top)) 0%, hsl(var(--btn-navy-bottom)) 100%) !important;
+    color: hsl(var(--primary-foreground)) !important;
+    border: 1px solid hsl(var(--btn-navy-top)) !important;
+    box-shadow: 0 2.5px 0 hsl(var(--btn-navy-edge)), 0 3px 6px -1px var(--btn-shadow-primary) !important;
+  }
+
+  button:is([class*="bg-navy-900"], [class*="bg-navy-800"], [class*="bg-primary"], [class*="bg-blue-600"], [class*="bg-blue-700"], [class*="bg-indigo-600"], [class*="bg-purple-600"], [class*="bg-slate-900"], [class*="bg-slate-800"]):not([class*="text-left"]):not([class*="border-b-2"]):not(:disabled):hover {
+    filter: brightness(1.08);
+  }
+
+  /* 3. EMERALD CONFIRMATION & EXPORT ACTION (Ref: "COMPLETE ORDER" / "Download") */
+  button:is([class*="bg-emerald-600"], [class*="bg-emerald-700"], [class*="bg-emerald-500"], [class*="bg-green-600"]):not([class*="text-left"]):not([class*="border-b-2"]):not([class*="p-1"]):not([class*="h-6"]) {
+    background-image: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(52, 211, 153, 0.45) !important;
+    box-shadow: 0 3px 8px -2px rgba(5, 150, 105, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+  }
+
+  button:is([class*="bg-emerald-600"], [class*="bg-emerald-700"], [class*="bg-emerald-500"], [class*="bg-green-600"]):not([class*="text-left"]):not([class*="border-b-2"]):not(:disabled):hover {
+    filter: brightness(1.06);
+  }
+
+  /* 4. CRISP 3D OUTLINED BUTTONS (Ref: "Message" white outline, "Upload ^", "SEND >") */
+  button:is([class*="bg-white"][class*="border"], [class*="bg-slate-50"][class*="border"]):not([class*="text-left"]):not([class*="border-b-2"]):not([class*="rounded-none"]):not([class*="p-1"]):not([class*="h-6"]) {
+    background-color: hsl(var(--card)) !important;
+    color: hsl(var(--foreground)) !important;
+    border: 1.5px solid hsl(var(--primary) / 0.2) !important;
+    box-shadow: 0 2px 0 hsl(var(--border)) !important;
+  }
+
+  button:is([class*="bg-white"][class*="border"], [class*="bg-slate-50"][class*="border"]):not([class*="text-left"]):not([class*="border-b-2"]):not([class*="rounded-none"]):not([class*="p-1"]):not([class*="h-6"]):not(:disabled):hover {
+    background-color: #fffdf7 !important;
+    border-color: hsl(var(--accent)) !important;
+    color: hsl(var(--primary)) !important;
+  }
+
+  /* 5. SOFT TINTED ACCENT PILLS (Ref: "LIKE", "Upload") */
+  button:is([class*="bg-amber-50"], [class*="bg-solar-50"]):not([class*="text-left"]):not([class*="border-b-2"]) {
+    background-color: #fffbeb !important;
+    color: #92400e !important;
+    border: 1.5px solid hsl(var(--accent) / 0.45) !important;
+    box-shadow: 0 1.5px 0 hsl(var(--accent) / 0.18) !important;
+  }
+
+  button:is([class*="bg-blue-50"], [class*="bg-purple-50"], [class*="bg-indigo-50"]):not([class*="text-left"]):not([class*="border-b-2"]) {
+    background-color: #f0f5fa !important;
+    color: hsl(var(--primary)) !important;
+    border: 1.5px solid hsl(var(--primary) / 0.24) !important;
+    box-shadow: 0 1.5px 0 hsl(var(--primary) / 0.12) !important;
+  }
+
+  /* 6. DESTRUCTIVE / REJECT BUTTONS (Ref: Root --destructive variable) */
+  button:is([class*="bg-rose-600"], [class*="bg-red-600"], [class*="bg-destructive"]):not([class*="text-left"]):not([class*="border-b-2"]):not([class*="bg-rose-600/20"]):not([class*="p-1"]):not([class*="h-6"]) {
+    background-image: linear-gradient(135deg, #ef4444 0%, #dc2626 100%) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(248, 113, 113, 0.45) !important;
+    box-shadow: 0 3px 8px -2px rgba(220, 38, 38, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+  }
+
+  button[class*="bg-rose-50"]:not([class*="text-left"]):not([class*="border-b-2"]) {
+    background-color: hsl(0 86% 97%) !important;
+    color: hsl(0 74% 42%) !important;
+    border: 1.5px solid hsl(var(--destructive) / 0.35) !important;
+    box-shadow: 0 1.5px 0 hsl(var(--destructive) / 0.14) !important;
+  }
+
+  /* Disabled state: clean, flat, zero elevation */
+  button:disabled {
+    box-shadow: none !important;
+    transform: none !important;
+    filter: grayscale(0.5) opacity(0.65) !important;
+    cursor: not-allowed !important;
+  }
+
+  /* STRICT PRESERVATION: Tab bars, segmented controls, row actions, and close buttons */
+  div[class*="bg-slate-100"] > button,
+  div[role="tablist"] button,
+  button[role="tab"],
+  button[class*="rounded-none"],
+  button[class*="p-1"],
+  button[class*="p-1.5"],
+  button[class*="h-6"],
+  button[class*="h-7"],
+  button[class*="w-7"],
+  button[class*="w-6"] {
+    box-shadow: none !important;
+    outline: none !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  /* 7. CLEAN TYPABLE NUMBER INPUTS (Hide browser increaser/decreaser spin arrows) */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none !important;
+    margin: 0 !important;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield !important;
   }
 }

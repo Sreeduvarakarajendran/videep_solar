@@ -23,7 +23,8 @@
     /* Path aliases */
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@animate-ui/react/primitives/texts/counting-number": ["src/components/ui/counting-number.tsx"]
     }
   },
   "include": ["src", "electron"],

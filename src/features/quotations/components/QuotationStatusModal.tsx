@@ -1,85 +1,142 @@
 import React, { useState } from 'react';
-import { 
-  X, 
-  CheckCircle2, 
-  XCircle, 
-  Send, 
-  Clock, 
-  Ban, 
-  ShoppingBag, 
-  AlertTriangle, 
-  Info 
+import {
+  X,
+  CheckCircle2,
+  XCircle,
+  Send,
+  AlertTriangle,
+  MessageSquare,
+  FileEdit,
+  ShieldCheck,
+  Info,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { quotationService } from '@/services/quotationService';
-import { Quotation, QuotationStatus, SalesOrder } from '@/types';
+import { Quotation, Lead, CustomerAcceptanceStatus, SalesOrder } from '@/types';
 import { formatCurrencyINR } from '@/lib/utils';
 
 interface QuotationStatusModalProps {
   isOpen: boolean;
   onClose: () => void;
   quotation: Quotation;
+  lead?: Lead | null;
   onStatusUpdated: (updatedQuotation: Quotation, createdSalesOrder?: SalesOrder) => void;
 }
+
+type ModalAction =
+  | { kind: 'ADMIN'; status: 'APPROVED' | 'CHANGES_REQUESTED' | 'REJECTED' | 'SENT' }
+  | { kind: 'CUSTOMER'; decision: Exclude<CustomerAcceptanceStatus, 'AWAITING_CUSTOMER_RESPONSE'> };
 
 export const QuotationStatusModal: React.FC<QuotationStatusModalProps> = ({
   isOpen,
   onClose,
   quotation,
+  lead,
   onStatusUpdated,
 }) => {
-  const { user } = useAuthStore();
-  const [selectedStatus, setSelectedStatus] = useState<QuotationStatus>(quotation.status);
-  const [rejectionReason, setRejectionReason] = useState<string>('');
+  const { user, profile } = useAuthStore();
+  const userRole = profile?.role;
+  const userId = profile?.uid || user?.uid || 'user_1';
+  const userName = profile?.name || profile?.displayName || user?.displayName || 'User';
+
+  const isAdminOrManager = userRole === 'ADMIN' || userRole === 'MANAGER';
+  const isSelfHandlingTelecaller =
+    userRole === 'TELECALLING' &&
+    Boolean(lead?.telecallingDetails?.selfHandled && lead?.assignedTo === userId);
+  const canRecordCustomer =
+    (isAdminOrManager || userRole === 'SALES' || isSelfHandlingTelecaller) &&
+    (quotation.adminApprovalStatus === 'APPROVED' || quotation.status === 'APPROVED' || quotation.status === 'SENT') &&
+    quotation.isCurrentVersion !== false;
+
+  const isSurveyCompleted =
+    !lead ||
+    lead.siteSurveyFormStatus === 'COMPLETED' ||
+    lead.siteSurveyStatus === 'COMPLETED' ||
+    lead.siteSurveyFormStatus === 'SUBMITTED';
+
+  const [selectedAction, setSelectedAction] = useState<ModalAction | null>(
+    isAdminOrManager && quotation.status === 'PENDING_ADMIN_APPROVAL'
+      ? { kind: 'ADMIN', status: 'APPROVED' }
+      : canRecordCustomer
+        ? { kind: 'CUSTOMER', decision: 'CUSTOMER_APPROVED' }
+        : null
+  );
+  const [confirmationMethod, setConfirmationMethod] = useState<'WRITTEN_PROPOSAL' | 'WHATSAPP_CONFIRMATION' | 'EMAIL' | 'IN_PERSON'>('WRITTEN_PROPOSAL');
+  const [notes, setNotes] = useState<string>('');
+  const [evidenceUrl, setEvidenceUrl] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleUpdate = async () => {
+  const requiresNotes =
+    (selectedAction?.kind === 'ADMIN' &&
+      (selectedAction.status === 'CHANGES_REQUESTED' || selectedAction.status === 'REJECTED')) ||
+    (selectedAction?.kind === 'CUSTOMER' &&
+      (selectedAction.decision === 'CUSTOMER_REJECTED' || selectedAction.decision === 'REVISION_REQUESTED'));
+
+  const handleSubmit = async () => {
+    if (!selectedAction) return;
     setError(null);
-    if (selectedStatus === 'REJECTED' && !rejectionReason.trim()) {
-      setError('Please provide a reason for rejecting the quotation.');
+
+    if (requiresNotes && !notes.trim()) {
+      setError('Please enter remarks or reason details before continuing.');
       return;
     }
 
     setLoading(true);
     try {
-      const result = await quotationService.updateQuotationStatus(
-        quotation.id,
-        selectedStatus,
-        { uid: user?.uid || 'user_1', name: user?.displayName || 'User' },
-        rejectionReason.trim() || undefined
-      );
-
-      onStatusUpdated(result.quotation, result.salesOrder);
-      onClose();
+      const actor = { uid: userId, name: userName, role: userRole };
+      if (selectedAction.kind === 'ADMIN') {
+        const res = await quotationService.updateQuotationStatus(
+          quotation.id,
+          selectedAction.status,
+          actor,
+          notes.trim() || undefined
+        );
+        onStatusUpdated(res.quotation);
+        onClose();
+      } else {
+        const fullEvidenceNote = selectedAction.decision === 'CUSTOMER_APPROVED'
+          ? `[Method: ${confirmationMethod.replace('_', ' ')}] ${notes.trim() || 'Customer gave explicit confirmation'}`
+          : undefined;
+        const res = await quotationService.recordCustomerAcceptance(
+          {
+            quotationId: quotation.id,
+            status: selectedAction.decision,
+            evidenceNote: fullEvidenceNote,
+            evidenceUrl: evidenceUrl.trim() || undefined,
+            rejectionReason: selectedAction.decision === 'CUSTOMER_REJECTED' ? notes.trim() : undefined,
+            revisionNotes: selectedAction.decision === 'REVISION_REQUESTED' ? notes.trim() : undefined,
+          },
+          actor
+        );
+        onStatusUpdated(res.quotation);
+        onClose();
+      }
     } catch (err: any) {
-      console.error('Failed to update status:', err);
-      setError(err.message || 'Failed to update quotation status.');
+      setError(err?.message || 'Failed to update quotation.');
     } finally {
       setLoading(false);
     }
   };
 
-  const isConvertingToSalesOrder = selectedStatus === 'ACCEPTED' && quotation.status !== 'ACCEPTED';
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden text-slate-800">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-border bg-secondary/30">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50">
           <div>
-            <h2 className="text-base font-bold text-foreground">
-              Update Quotation Status
+            <h2 className="text-sm font-bold text-slate-900">
+              Quotation Review & Customer Response
             </h2>
-            <p className="text-xs text-muted-foreground font-mono">
-              {quotation.quotationNumber} • {quotation.customerName}
+            <p className="text-[11px] text-slate-500 font-mono">
+              {quotation.quotationNumber} (v{quotation.quotationVersion || quotation.version || 1}) • {quotation.customerName}
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+            className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -87,188 +144,253 @@ export const QuotationStatusModal: React.FC<QuotationStatusModalProps> = ({
 
         <div className="p-5 space-y-4 text-xs">
           {error && (
-            <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400 flex items-start gap-2">
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 flex items-start gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           )}
 
-          {/* Current Status Badge */}
-          <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/40 border border-border">
-            <span className="text-muted-foreground">Current Status:</span>
-            <span className="font-semibold text-foreground px-2.5 py-0.5 rounded-full bg-secondary border border-border">
-              {quotation.status}
-            </span>
-          </div>
-
-          {/* Status Selection Cards */}
-          <div className="space-y-1.5">
-            <label className="block text-muted-foreground font-medium mb-1">
-              Select Target Status
-            </label>
-
-            <div className="grid grid-cols-2 gap-2">
-              {/* DRAFT */}
-              <button
-                type="button"
-                onClick={() => setSelectedStatus('DRAFT')}
-                className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all ${
-                  selectedStatus === 'DRAFT'
-                    ? 'border-slate-400 bg-slate-500/10 text-foreground font-semibold'
-                    : 'border-border bg-card hover:bg-secondary/40 text-muted-foreground'
-                }`}
-              >
-                <Clock className="h-4 w-4 text-slate-400" />
-                <span>DRAFT</span>
-              </button>
-
-              {/* SENT */}
-              <button
-                type="button"
-                onClick={() => setSelectedStatus('SENT')}
-                className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all ${
-                  selectedStatus === 'SENT'
-                    ? 'border-blue-500 bg-blue-500/10 text-blue-400 font-semibold'
-                    : 'border-border bg-card hover:bg-secondary/40 text-muted-foreground'
-                }`}
-              >
-                <Send className="h-4 w-4 text-blue-400" />
-                <span>SENT</span>
-              </button>
-
-              {/* UNDER_REVIEW */}
-              <button
-                type="button"
-                onClick={() => setSelectedStatus('UNDER_REVIEW')}
-                className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all ${
-                  selectedStatus === 'UNDER_REVIEW'
-                    ? 'border-amber-500 bg-amber-500/10 text-amber-400 font-semibold'
-                    : 'border-border bg-card hover:bg-secondary/40 text-muted-foreground'
-                }`}
-              >
-                <Clock className="h-4 w-4 text-amber-400" />
-                <span>UNDER_REVIEW</span>
-              </button>
-
-              {/* ACCEPTED (Converts to Sales Order) */}
-              <button
-                type="button"
-                onClick={() => setSelectedStatus('ACCEPTED')}
-                className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all ${
-                  selectedStatus === 'ACCEPTED'
-                    ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400 font-semibold'
-                    : 'border-border bg-card hover:bg-secondary/40 text-muted-foreground'
-                }`}
-              >
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                <span>ACCEPTED (Book SO)</span>
-              </button>
-
-              {/* REJECTED */}
-              <button
-                type="button"
-                onClick={() => setSelectedStatus('REJECTED')}
-                className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all ${
-                  selectedStatus === 'REJECTED'
-                    ? 'border-red-500 bg-red-500/10 text-red-400 font-semibold'
-                    : 'border-border bg-card hover:bg-secondary/40 text-muted-foreground'
-                }`}
-              >
-                <XCircle className="h-4 w-4 text-red-400" />
-                <span>REJECTED</span>
-              </button>
-
-              {/* CANCELLED */}
-              <button
-                type="button"
-                onClick={() => setSelectedStatus('CANCELLED')}
-                className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all ${
-                  selectedStatus === 'CANCELLED'
-                    ? 'border-zinc-500 bg-zinc-500/10 text-zinc-400 font-semibold'
-                    : 'border-border bg-card hover:bg-secondary/40 text-muted-foreground'
-                }`}
-              >
-                <Ban className="h-4 w-4 text-zinc-400" />
-                <span>CANCELLED</span>
-              </button>
+          {/* Current Status Snapshot */}
+          <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
+                Admin Approval
+              </span>
+              <span className="font-bold text-slate-900">
+                {quotation.adminApprovalStatus || quotation.status}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
+                Customer Response
+              </span>
+              <span className="font-bold text-slate-900">
+                {quotation.customerAcceptanceStatus || 'AWAITING_CUSTOMER_RESPONSE'}
+              </span>
             </div>
           </div>
 
-          {/* Notice when transitioning to ACCEPTED */}
-          {isConvertingToSalesOrder && (
-            <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl space-y-2">
-              <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-                <ShoppingBag className="h-4 w-4 shrink-0" />
-                <span>Automatic Sales Order Creation</span>
+          {/* Section 1: Admin Approval Actions (Admin / Manager ONLY) */}
+          {isAdminOrManager && !quotation.salesOrderId && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
+                <span>Admin Approval Decision</span>
               </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Accepting this quotation will automatically generate a new <strong className="text-foreground">Sales Order</strong> for{' '}
-                <strong className="text-emerald-400 font-mono">{formatCurrencyINR(quotation.grandTotal)}</strong>.
-                Duplicate conversion is strictly prevented by the server.
-              </p>
-              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground bg-background/50 p-2 rounded border border-emerald-500/20">
-                <Info className="h-3.5 w-3.5 text-solar-400 shrink-0" />
-                <span>Note: Stock check will be executed in Phase 5. No warehouse inventory is deducted in this step.</span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedAction({ kind: 'ADMIN', status: 'APPROVED' })}
+                  className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                    selectedAction?.kind === 'ADMIN' && selectedAction.status === 'APPROVED'
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800 font-bold'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                  <span>Approve Quotation</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedAction({ kind: 'ADMIN', status: 'CHANGES_REQUESTED' })}
+                  className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                    selectedAction?.kind === 'ADMIN' && selectedAction.status === 'CHANGES_REQUESTED'
+                      ? 'border-amber-500 bg-amber-50 text-amber-800 font-bold'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <FileEdit className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span>Request Changes</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedAction({ kind: 'ADMIN', status: 'REJECTED' })}
+                  className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                    selectedAction?.kind === 'ADMIN' && selectedAction.status === 'REJECTED'
+                      ? 'border-rose-500 bg-rose-50 text-rose-800 font-bold'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                  <span>Admin Reject</span>
+                </button>
+
+                {quotation.adminApprovalStatus === 'APPROVED' && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAction({ kind: 'ADMIN', status: 'SENT' })}
+                    className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                      selectedAction?.kind === 'ADMIN' && selectedAction.status === 'SENT'
+                        ? 'border-blue-500 bg-blue-50 text-blue-800 font-bold'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                    }`}
+                  >
+                    <Send className="h-4 w-4 text-blue-600 shrink-0" />
+                    <span>Mark Shared</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
 
-          {/* Rejection Reason Input */}
-          {selectedStatus === 'REJECTED' && (
-            <div className="space-y-1.5 animate-in fade-in duration-150">
-              <label className="block text-red-400 font-medium">
-                Reason for Rejection *
+          {/* Section 2: Customer Acceptance Actions (Admin / Manager / Sales / Self-Handling Telecaller after Admin Approval) */}
+          {canRecordCustomer && !quotation.salesOrderId && (
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
+                  <span>Record Customer Decision</span>
+                </div>
+                <span className="text-[10px] text-slate-400">Separate from Final SO</span>
+              </div>
+
+              {!isSurveyCompleted && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>Site Survey must be completed before marking Customer Approved.</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={!isSurveyCompleted}
+                  onClick={() => setSelectedAction({ kind: 'CUSTOMER', decision: 'CUSTOMER_APPROVED' })}
+                  className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${
+                    selectedAction?.kind === 'CUSTOMER' && selectedAction.decision === 'CUSTOMER_APPROVED'
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800 font-bold'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                  <span>Customer Approved</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedAction({ kind: 'CUSTOMER', decision: 'REVISION_REQUESTED' })}
+                  className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                    selectedAction?.kind === 'CUSTOMER' && selectedAction.decision === 'REVISION_REQUESTED'
+                      ? 'border-amber-500 bg-amber-50 text-amber-800 font-bold'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <FileEdit className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span>Needs Revision</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedAction({ kind: 'CUSTOMER', decision: 'CUSTOMER_REJECTED' })}
+                  className={`p-2.5 rounded-lg border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                    selectedAction?.kind === 'CUSTOMER' && selectedAction.decision === 'CUSTOMER_REJECTED'
+                      ? 'border-rose-500 bg-rose-50 text-rose-800 font-bold'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                  <span>Customer Rejected</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Read-only notice when no actions are permitted for this user/state */}
+          {!isAdminOrManager && !canRecordCustomer && (
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-[11px] flex items-start gap-2">
+              <Info className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
+              <span>
+                {quotation.adminApprovalStatus !== 'APPROVED'
+                  ? 'Awaiting Admin Approval before customer response can be recorded.'
+                  : 'No quotation status actions are available for your current role.'}
+              </span>
+            </div>
+          )}
+
+          {selectedAction?.kind === 'CUSTOMER' && selectedAction.decision === 'CUSTOMER_APPROVED' && (
+            <div className="space-y-2">
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-[11px] flex items-start gap-2">
+                <Info className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
+                <span>
+                  Sales Person records customer acceptance on behalf of customer after obtaining explicit confirmation.
+                  Authorizes Final Sales Order creation for <strong>{formatCurrencyINR(quotation.grandTotal)}</strong>.
+                </span>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Confirmation Method *
+                </label>
+                <select
+                  value={confirmationMethod}
+                  onChange={(e) => setConfirmationMethod(e.target.value as any)}
+                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-amber-500 outline-none"
+                >
+                  <option value="WRITTEN_PROPOSAL">Signed / Written Proposal Copy</option>
+                  <option value="WHATSAPP_CONFIRMATION">WhatsApp Explicit Written Confirmation</option>
+                  <option value="EMAIL">Customer Email Confirmation</option>
+                  <option value="IN_PERSON">In-Person Meeting & Verbal Agreement</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          {selectedAction && (
+            <div className="space-y-2">
+              <label className="block text-[11px] font-semibold text-slate-700">
+                {requiresNotes ? 'Remarks / Reason *' : 'Approval Notes / Evidence (Optional)'}
               </label>
               <textarea
-                rows={3}
-                required
-                placeholder="e.g. Budget constraints, competitor offered alternate panel brand, project deferred to next fiscal..."
-                value={rejectionReason}
-                onChange={(e) => setRejectionReason(e.target.value)}
-                className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-red-500 outline-none text-xs"
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={
+                  selectedAction.kind === 'CUSTOMER' && selectedAction.decision === 'CUSTOMER_APPROVED'
+                    ? 'e.g. Customer signed proposal on WhatsApp / Email confirmation'
+                    : 'Enter review remarks or customer feedback...'
+                }
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-amber-500 outline-none"
               />
+              {selectedAction.kind === 'CUSTOMER' && selectedAction.decision === 'CUSTOMER_APPROVED' && (
+                <input
+                  type="text"
+                  value={evidenceUrl}
+                  onChange={(e) => setEvidenceUrl(e.target.value)}
+                  placeholder="Optional evidence URL (signed PDF / WhatsApp screenshot link)"
+                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-amber-500 outline-none"
+                />
+              )}
             </div>
           )}
 
-          {/* Already converted notice */}
           {quotation.salesOrderId && (
-            <div className="p-3 rounded-lg bg-secondary/50 border border-border flex items-center justify-between">
-              <span className="text-muted-foreground">Linked Sales Order:</span>
-              <span className="font-mono font-bold text-solar-400">{quotation.salesOrderId}</span>
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between text-emerald-800">
+              <span className="font-semibold">Linked Final Sales Order:</span>
+              <span className="font-mono font-bold">{quotation.salesOrderId}</span>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 p-4 border-t border-border bg-secondary/20">
+        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-slate-200 bg-slate-50">
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 rounded-lg bg-secondary text-muted-foreground hover:text-foreground font-medium text-xs transition-colors"
+            className="px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold text-xs cursor-pointer"
           >
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={handleUpdate}
-            disabled={loading || selectedStatus === quotation.status}
-            className={`px-4 py-1.5 rounded-lg font-bold text-xs shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 ${
-              selectedStatus === 'ACCEPTED'
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/20'
-                : 'bg-solar-500 hover:bg-solar-400 text-slate-950 shadow-solar-500/20'
-            }`}
-          >
-            {loading ? (
-              <span>Updating...</span>
-            ) : selectedStatus === 'ACCEPTED' ? (
-              <>
-                <ShoppingBag className="h-4 w-4" />
-                <span>Confirm & Generate Sales Order</span>
-              </>
-            ) : (
-              <span>Update Status</span>
-            )}
-          </button>
+          {selectedAction && (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={loading}
+              className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+            >
+              {loading ? 'Saving...' : 'Confirm & Save'}
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -10,6 +10,7 @@ interface RecordPaymentModalProps {
   onClose: () => void;
   onSuccess: (result: { payment: PaymentReceipt; invoice: Invoice }) => void;
   invoice: Invoice | null;
+  invoices?: Invoice[];
 }
 
 export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
@@ -17,10 +18,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   onClose,
   onSuccess,
   invoice,
+  invoices = [],
 }) => {
   const { user, profile } = useAuthStore();
   const orgId = profile?.organizationId || 'org_videep_default';
 
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>('');
   const [amount, setAmount] = useState<string>('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('BANK_TRANSFER');
   const [referenceNumber, setReferenceNumber] = useState('');
@@ -29,26 +32,52 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!isOpen || !invoice) return;
+  // Derive active invoice
+  const activeInvoice = invoice || invoices.find(i => i.id === selectedInvoiceId) || invoices.find(i => (i.outstandingAmount ?? (i.grandTotal - (i.paidAmount || 0))) > 0) || null;
 
-    // Default amount to outstanding balance
-    const outstanding = invoice.outstandingAmount ?? (invoice.grandTotal - (invoice.paidAmount || 0));
-    setAmount(String(outstanding));
+  useEffect(() => {
+    if (!isOpen) return;
+
+    if (invoice) {
+      setSelectedInvoiceId(invoice.id);
+      const outstanding = invoice.outstandingAmount ?? (invoice.grandTotal - (invoice.paidAmount || 0));
+      setAmount(String(outstanding));
+    } else if (invoices.length > 0) {
+      const firstWithOutstanding = invoices.find(i => (i.outstandingAmount ?? (i.grandTotal - (i.paidAmount || 0))) > 0) || invoices[0];
+      setSelectedInvoiceId(firstWithOutstanding.id);
+      const outstanding = firstWithOutstanding.outstandingAmount ?? (firstWithOutstanding.grandTotal - (firstWithOutstanding.paidAmount || 0));
+      setAmount(String(outstanding));
+    }
+
     setPaymentMode('BANK_TRANSFER');
     setReferenceNumber('');
     setPaymentDate(new Date().toISOString().split('T')[0]);
     setRemarks('');
     setError(null);
-  }, [isOpen, invoice]);
+  }, [isOpen, invoice, invoices]);
 
-  if (!isOpen || !invoice) return null;
+  useEffect(() => {
+    if (!invoice && selectedInvoiceId && invoices.length > 0) {
+      const target = invoices.find(i => i.id === selectedInvoiceId);
+      if (target) {
+        const outstanding = target.outstandingAmount ?? (target.grandTotal - (target.paidAmount || 0));
+        setAmount(String(outstanding));
+      }
+    }
+  }, [selectedInvoiceId, invoice, invoices]);
 
-  const currentOutstanding = invoice.outstandingAmount ?? (invoice.grandTotal - (invoice.paidAmount || 0));
+  if (!isOpen || (!invoice && invoices.length === 0)) return null;
+
+  const currentOutstanding = activeInvoice ? (activeInvoice.outstandingAmount ?? (activeInvoice.grandTotal - (activeInvoice.paidAmount || 0))) : 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (!activeInvoice) {
+      setError('Please select an invoice to record payment against.');
+      return;
+    }
 
     const numAmount = parseFloat(amount);
     if (isNaN(numAmount) || numAmount <= 0) {
@@ -72,7 +101,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     try {
       const res = await billingService.recordPayment({
         organizationId: orgId,
-        invoiceId: invoice.id,
+        invoiceId: activeInvoice.id,
         amount: numAmount,
         paymentMode,
         referenceNumber: referenceNumber.trim() || 'CASH-RECEIPT',
@@ -119,29 +148,54 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           </div>
         )}
 
+        {/* Invoice Selector if not preselected */}
+        {!invoice && invoices.length > 0 && (
+          <div>
+            <label className="block text-slate-700 font-semibold mb-1 text-xs">
+              Select Invoice to Settle *
+            </label>
+            <select
+              value={selectedInvoiceId}
+              onChange={(e) => setSelectedInvoiceId(e.target.value)}
+              className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-md text-slate-900 font-medium text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 cursor-pointer"
+            >
+              {invoices.map(inv => {
+                const bal = inv.outstandingAmount ?? (inv.grandTotal - (inv.paidAmount || 0));
+                return (
+                  <option key={inv.id} value={inv.id}>
+                    {inv.invoiceNumber} — {inv.customerName} (Bal: {formatCurrencyINR(bal)})
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+        )}
+
         {/* Invoice Summary Card */}
-        <div className="bg-secondary/30 p-3.5 rounded-lg border border-border/60 text-xs space-y-1.5">
-          <div className="flex justify-between items-center">
-            <span className="text-muted-foreground">Invoice Reference:</span>
-            <span className="font-mono font-bold text-solar-400">{invoice.invoiceNumber}</span>
+        {activeInvoice && (
+          <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-200 text-xs space-y-1.5">
+            <div className="flex justify-between items-center">
+              <span className="text-slate-500">Invoice Reference:</span>
+              <span className="font-mono font-bold text-amber-600">{activeInvoice.invoiceNumber}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-slate-500">Customer:</span>
+              <span className="font-semibold text-slate-900">{activeInvoice.customerName}</span>
+            </div>
+            <div className="flex justify-between items-center pt-1 border-t border-slate-200">
+              <span className="text-slate-500">Invoice Grand Total:</span>
+              <span className="font-mono font-semibold text-slate-900">{formatCurrencyINR(activeInvoice.grandTotal)}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-slate-600 font-medium">Paid So Far:</span>
+              <span className="font-mono text-[#000000] font-semibold">{formatCurrencyINR(activeInvoice.paidAmount)}</span>
+            </div>
+            <div className="flex justify-between items-center font-bold text-slate-800 pt-1 border-t border-slate-200 text-sm">
+              <span>Current Outstanding:</span>
+              <span className="font-mono text-[#000000]">{formatCurrencyINR(currentOutstanding)}</span>
+            </div>
           </div>
-          <div className="flex justify-between items-center">
-            <span className="text-muted-foreground">Customer:</span>
-            <span className="font-semibold text-foreground">{invoice.customerName}</span>
-          </div>
-          <div className="flex justify-between items-center pt-1 border-t border-border/50">
-            <span className="text-muted-foreground">Invoice Grand Total:</span>
-            <span className="font-mono">{formatCurrencyINR(invoice.grandTotal)}</span>
-          </div>
-          <div className="flex justify-between items-center">
-            <span className="text-emerald-400">Paid So Far:</span>
-            <span className="font-mono text-emerald-400">{formatCurrencyINR(invoice.paidAmount)}</span>
-          </div>
-          <div className="flex justify-between items-center font-bold text-amber-400 pt-1 border-t border-border/50 text-sm">
-            <span>Current Outstanding:</span>
-            <span className="font-mono">{formatCurrencyINR(currentOutstanding)}</span>
-          </div>
-        </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div>

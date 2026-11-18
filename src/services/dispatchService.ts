@@ -12,6 +12,7 @@ import {
 import { db } from '../lib/firebase';
 import { auditService } from './auditService';
 import { notificationService } from './notificationService';
+import { localTestStore } from './localTestStore';
 import type { 
   Dispatch, 
   DispatchItem, 
@@ -111,9 +112,21 @@ export const dispatchService = {
    */
   async createDispatch(
     input: CreateDispatchInput, 
-    user: { uid: string; name: string },
+    user: { uid: string; name: string; role?: string },
     autoConfirm = false
   ): Promise<Dispatch> {
+    if (user?.role === 'SALES') {
+      throw new DispatchError('Unauthorized: Sales representatives cannot create or confirm dispatches. Dispatch execution is restricted to Logistics and Operations.');
+    }
+
+    if (localTestStore.isTestModeActive()) {
+      const dsp = localTestStore.createDispatch(input, user);
+      if (autoConfirm) {
+        return localTestStore.confirmDispatch(dsp.id, user);
+      }
+      return dsp;
+    }
+
     const now = new Date().toISOString();
     const soRef = doc(db, 'salesOrders', input.salesOrderId);
     const soSnap = await getDoc(soRef);
@@ -231,8 +244,16 @@ export const dispatchService = {
    */
   async confirmDispatch(
     dispatchId: string, 
-    user: { uid: string; name: string }
+    user: { uid: string; name: string; role?: string }
   ): Promise<Dispatch> {
+    if (user?.role === 'SALES') {
+      throw new DispatchError('Unauthorized: Sales representatives cannot create or confirm dispatches. Dispatch execution is restricted to Logistics and Operations.');
+    }
+
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.confirmDispatch(dispatchId, user);
+    }
+
     const now = new Date().toISOString();
     const dspRef = doc(db, 'dispatches', dispatchId);
 
@@ -449,8 +470,12 @@ export const dispatchService = {
    */
   async markDelivered(
     dispatchId: string, 
-    _user: { uid: string; name: string }
+    user: { uid: string; name: string }
   ): Promise<Dispatch> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.markDelivered(dispatchId, user);
+    }
+
     const now = new Date().toISOString();
     const dspRef = doc(db, 'dispatches', dispatchId);
 
@@ -497,8 +522,8 @@ export const dispatchService = {
 
     await auditService.logAction({
       organizationId: res.organizationId,
-      userId: _user.uid,
-      userName: _user.name,
+      userId: user.uid,
+      userName: user.name,
       action: 'DISPATCH_DELIVER',
       module: 'DISPATCH',
       recordId: res.id,
@@ -515,8 +540,12 @@ export const dispatchService = {
   async cancelDispatch(
     dispatchId: string, 
     reason: string, 
-    _user: { uid: string; name: string }
+    user: { uid: string; name: string }
   ): Promise<Dispatch> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.cancelDispatch(dispatchId, reason, user);
+    }
+
     const dspRef = doc(db, 'dispatches', dispatchId);
     const dspSnap = await getDoc(dspRef);
     if (!dspSnap.exists()) throw new DispatchError('Dispatch not found.');
@@ -542,24 +571,40 @@ export const dispatchService = {
    * Query all dispatches for an organization
    */
   async getDispatches(organizationId: string): Promise<Dispatch[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getDispatches();
+    }
+
     const dspRef = collection(db, 'dispatches');
     const q = query(dspRef, where('organizationId', '==', organizationId));
     const snap = await getDocs(q);
-    const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Dispatch));
+    const list = snap.docs
+      .map(d => ({ id: d.id, ...d.data() } as Dispatch))
+      .filter(d => !(d as any).isDeleted);
     return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   },
 
   async getDispatchById(dispatchId: string): Promise<Dispatch | null> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getDispatch(dispatchId);
+    }
+
     const snap = await getDoc(doc(db, 'dispatches', dispatchId));
     if (!snap.exists()) return null;
     return { id: snap.id, ...snap.data() } as Dispatch;
   },
 
   async getDispatchesBySalesOrder(salesOrderId: string): Promise<Dispatch[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getDispatches().filter(d => d.salesOrderId === salesOrderId);
+    }
+
     const dspRef = collection(db, 'dispatches');
     const q = query(dspRef, where('salesOrderId', '==', salesOrderId));
     const snap = await getDocs(q);
-    const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Dispatch));
+    const list = snap.docs
+      .map(d => ({ id: d.id, ...d.data() } as Dispatch))
+      .filter(d => !(d as any).isDeleted);
     return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 };

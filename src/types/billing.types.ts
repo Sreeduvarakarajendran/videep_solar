@@ -1,4 +1,6 @@
 import { Address } from './auth.types';
+import { CustomerAcceptanceDetails, CustomerAcceptanceStatus } from './crm.types';
+import { Page3ProductDetails } from './solar.types';
 
 export interface BillingLineItem {
   id: string;
@@ -8,6 +10,7 @@ export interface BillingLineItem {
   hsnSacCode?: string;
   quantity: number;
   unitPrice: number;
+  unit?: string; // e.g. NOS, SET, KW, MTR
   discount: number;
   discountAmount: number;
   taxRate: number;
@@ -82,7 +85,7 @@ export interface QuotationLineItem {
   discount?: number; // percentage (e.g. 5 = 5%)
   discountPercent?: number;
   discountAmount: number; // (qty * unitPrice * discount / 100)
-  taxRate: number; // percentage (e.g. 13.8 or 18)
+  taxRate: number; // percentage (e.g. 18)
   taxableAmount: number; // (qty * unitPrice) - discountAmount
   taxAmount: number; // (taxableAmount * taxRate / 100)
   total: number; // taxableAmount + taxAmount
@@ -166,8 +169,11 @@ export interface Quotation {
   salesOrderId?: string; // Set when accepted and converted to Sales Order
   pdfStorageUrl?: string;
 
-  // Extended CPQ & Approval fields
+  // Extended CPQ, Versioning & Approval fields
   version?: number;
+  quotationVersion?: number;
+  previousQuotationId?: string;
+  isCurrentVersion?: boolean;
   plantSize?: string;
   solarType?: string;
   structureType?: string;
@@ -177,9 +183,11 @@ export interface Quotation {
   stateSubsidy?: number;
   ebCharge?: number;
   whatsappSent?: boolean;
+  isDeleted?: boolean;
+  proposedCapacityKw?: number;
   whatsappSentAt?: string;
   whatsappSentTo?: string;
-  adminApprovalStatus?: 'PENDING' | 'APPROVED' | 'CHANGES_REQUESTED';
+  adminApprovalStatus?: 'PENDING' | 'APPROVED' | 'CHANGES_REQUESTED' | 'REJECTED';
   adminApprovedAt?: string;
   adminApprovedBy?: string;
   adminApprovalRemarks?: string;
@@ -187,11 +195,29 @@ export interface Quotation {
   adminReviewedAt?: string;
   adminReviewedBy?: string;
   adminReviewedByName?: string;
+  customerAcceptanceStatus?: CustomerAcceptanceStatus;
+  customerAcceptanceDetails?: CustomerAcceptanceDetails;
   customerAcceptedAt?: string;
+  customerAcceptedBy?: string;
+  customerAcceptedByName?: string;
+  customerAcceptanceEvidence?: string;
+  customerRevisionNotes?: string;
+  page3ProductDetails?: Page3ProductDetails;
+  approvalHistory?: Array<{
+    action: string;
+    status: string;
+    actorId: string;
+    actorName: string;
+    actorRole?: string;
+    timestamp: string;
+    remarks?: string;
+    version?: number;
+  }>;
 
   createdAt?: string;
   updatedAt?: string;
   createdBy?: string;
+  createdByName?: string;
   updatedBy?: string;
 }
 
@@ -209,6 +235,10 @@ export interface SalesOrder {
   customerGstin?: string;
   quotationId: string;
   quotationNumber: string;
+  quotationVersion?: number;
+  siteSurveyId?: string;
+  siteSurveySubmittedAt?: string;
+  idempotencyKey?: string;
   opportunityId?: string;
   leadId?: string;
   
@@ -230,6 +260,7 @@ export interface SalesOrder {
   createdAt: string;
   updatedAt: string;
   createdBy: string;
+  createdByName?: string;
   updatedBy?: string;
 }
 
@@ -251,6 +282,9 @@ export interface Dispatch {
   dispatchNumber: string; // DSP-2425-0012
   salesOrderId: string;
   salesOrderNumber?: string;
+  leadId?: string;
+  leadNumber?: string;
+  isDeleted?: boolean;
   customerId: string;
   customerName?: string;
   customerPhone?: string;
@@ -263,6 +297,11 @@ export interface Dispatch {
   transporterName?: string;
   vehicleNumber?: string;
   lrEwayBillNumber?: string;
+  ewayBillNumber?: string;
+  ewayBillDate?: string;
+  ewayBillValidUntil?: string;
+  ewayBillStatus?: 'ACTIVE' | 'CANCELLED' | 'EXPIRED';
+  ewayBillId?: string;
   transportDetails?: {
     transporterName: string;
     vehicleNumber: string;
@@ -292,6 +331,9 @@ export interface Invoice {
   invoiceType?: InvoiceType;
   salesOrderId: string;
   salesOrderNumber?: string;
+  leadId?: string;
+  leadNumber?: string;
+  isDeleted?: boolean;
   dispatchId?: string;
   dispatchNumber?: string;
   customerId: string;
@@ -327,6 +369,40 @@ export interface Invoice {
   termsAndConditions?: string;
   notes?: string;
   pdfStorageUrl?: string;
+
+  // Extended GST Tax Invoice metadata (matching standard official Tax Invoice)
+  deliveryNote?: string;
+  modeOfPayment?: string;
+  paymentTerms?: string;
+  supplierRef?: string;
+  otherReference?: string;
+  buyersOrderNo?: string;
+  buyersOrderDate?: string;
+  despatchDocumentNo?: string;
+  despatchDate?: string;
+  despatchedThrough?: string;
+  destination?: string;
+  termsOfDelivery?: string;
+  consigneeName?: string;
+  consigneeAddress?: string | Address;
+  consigneeState?: string;
+  consigneeStateCode?: string;
+  consigneeGstin?: string;
+  companyGstin?: string;
+  companyPan?: string;
+  companyBankDetails?: {
+    bankName?: string;
+    accountNo?: string;
+    branchAndIfsc?: string;
+  };
+
+  // E-Way Bill Integration
+  ewayBillNumber?: string;
+  ewayBillDate?: string;
+  ewayBillValidUntil?: string;
+  ewayBillStatus?: 'ACTIVE' | 'CANCELLED' | 'EXPIRED';
+  ewayBillId?: string;
+
   createdAt: string;
   updatedAt: string;
   createdBy: string;
@@ -413,4 +489,87 @@ export interface PaymentAuditEntry {
   recordedByName?: string;
   recordedAt?: string;
   [key: string]: any;
+}
+
+export interface EWayBillItem {
+  itemNo: number;
+  productName: string;
+  productDescription?: string;
+  hsnCode: string;
+  quantity: number;
+  qtyUnit: string;
+  taxableAmount: number;
+  cgstRate: number;
+  sgstRate: number;
+  igstRate: number;
+  cessRate?: number;
+}
+
+export interface EWayBillRecord {
+  id: string;
+  organizationId: string;
+  ewayBillNumber: string; // 12-digit number e.g. "231094821735"
+  ewayBillDate: string;
+  validUntil: string;
+  status: 'ACTIVE' | 'CANCELLED' | 'EXPIRED';
+  cancelReason?: string;
+  cancelledAt?: string;
+  cancelledBy?: string;
+  
+  // Document Reference
+  docType: 'INV' | 'CHL' | 'BIL';
+  docNumber: string;
+  docDate: string;
+  salesOrderId?: string;
+  salesOrderNumber?: string;
+  dispatchId?: string;
+  dispatchNumber?: string;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  
+  // Consignor (Supplier - Videep Solar Systems)
+  fromGstin: string;
+  fromTradeName: string;
+  fromAddress1: string;
+  fromPlace: string;
+  fromPincode: string;
+  fromStateCode: string;
+  
+  // Consignee (Customer)
+  toGstin: string;
+  toTradeName: string;
+  toAddress1: string;
+  toPlace: string;
+  toPincode: string;
+  toStateCode: string;
+  
+  // Financial & Tax Details
+  totalTaxableAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  cessAmount: number;
+  totalInvoiceValue: number;
+  
+  // Transport Details (Part B)
+  transMode: '1' | '2' | '3' | '4'; // 1=Road, 2=Rail, 3=Air, 4=Ship
+  transDistanceKm: number;
+  transporterName?: string;
+  transporterId?: string; // Transporter GSTIN
+  transporterDocNo?: string; // LR / RR Number
+  transporterDocDate?: string;
+  vehicleNumber: string;
+  vehicleType: 'R' | 'O'; // Regular / Over Dimensional
+  
+  // Item List
+  items: EWayBillItem[];
+  
+  // Government NIC payload
+  nicPayloadJson?: string;
+  qrCodeString?: string;
+  
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+  createdByName?: string;
 }

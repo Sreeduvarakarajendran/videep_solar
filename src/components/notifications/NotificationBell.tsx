@@ -58,13 +58,14 @@ export const NotificationBell: React.FC = () => {
 
   const unreadCount = notifications.filter(n => !n.isRead).length;
 
-  const handleMarkAsRead = async (e: React.MouseEvent, id: string) => {
+  const handleToggleRead = async (e: React.MouseEvent, notif: AppNotification) => {
     e.stopPropagation();
+    const nextState = !notif.isRead;
     try {
-      await notificationService.markAsRead(id);
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
+      await notificationService.setReadStatus(notif.id, nextState);
+      setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, isRead: nextState } : n));
     } catch (err) {
-      console.error('Error marking as read:', err);
+      console.error('Error toggling notification read state:', err);
     }
   };
 
@@ -249,15 +250,17 @@ export const NotificationBell: React.FC = () => {
                     )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0 pt-0.5">
-                    {!notif.isRead && (
-                      <button
-                        onClick={(e) => handleMarkAsRead(e, notif.id)}
-                        className="p-1 rounded text-slate-400 hover:text-solar-600 hover:bg-solar-100/50 cursor-pointer transition-colors"
-                        title="Mark as read"
-                      >
-                        <Check className="h-3 w-3" />
-                      </button>
-                    )}
+                    <button
+                      onClick={(e) => handleToggleRead(e, notif)}
+                      className={`p-1 rounded cursor-pointer transition-colors ${
+                        notif.isRead
+                          ? 'text-emerald-600 hover:text-amber-600 hover:bg-amber-50'
+                          : 'text-slate-400 hover:text-solar-600 hover:bg-solar-100/50'
+                      }`}
+                      title={notif.isRead ? 'Mark as unread' : 'Mark as read'}
+                    >
+                      <Check className="h-3 w-3" />
+                    </button>
                     {notif.link && (
                       <span className="text-slate-300 group-hover:text-solar-600 transition-colors">
                         <ExternalLink className="h-3 w-3" />

@@ -10,7 +10,7 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, requiredPermission }) => {
-  const { user, isLoading, hasPermission } = useAuthStore();
+  const { user, profile, role, isLoading, hasPermission } = useAuthStore();
   const location = useLocation();
 
   if (isLoading) {
@@ -26,8 +26,8 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, requir
     );
   }
 
-  // 1. Unauthenticated -> Redirect to Login
-  if (!user) {
+  // 1. Unauthenticated or incomplete/inactive organization profile -> Redirect to Login
+  if (!user || !profile || !role || !profile.organizationId || profile.active === false) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
