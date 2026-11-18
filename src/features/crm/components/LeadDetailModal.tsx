@@ -27,11 +27,14 @@ import {
   Loader2,
   Check,
   Info,
-  Trophy,
   Upload,
   User,
   ShoppingBag,
   Navigation,
+  Truck,
+  ShieldCheck,
+  PackageCheck,
+  Receipt,
 } from 'lucide-react';
 import { 
   Lead, 
@@ -41,17 +44,30 @@ import {
   SalesOrderFormData,
   SiteSurveyChecklistData,
   Quotation,
+  SalesOrder,
+  Dispatch,
+  Invoice,
+  Location,
+  EWayBillRecord,
 } from '@/types';
 import { ActivityTimeline } from './ActivityTimeline';
 import { crmService } from '@/services/crmService';
 import { geocodingService } from '@/services/geocodingService';
 import { quotationService } from '@/services/quotationService';
+import { dispatchService } from '@/services/dispatchService';
+import { billingService } from '@/services/billingService';
+import { inventoryService } from '@/services/inventoryService';
+import { formatCurrencyINR } from '@/lib/utils';
 import { CustomerServiceDetailsPdfCard } from './CustomerServiceDetailsPdfCard';
 import { PDFExtractionReviewModal } from './PDFExtractionReviewModal';
 import { sanitizeLeadNumber, sanitizeText } from '@/lib/sanitizer';
 import { PDFViewerModal } from './PDFViewerModal';
 import { QuotationStatusModal } from '@/features/quotations/components/QuotationStatusModal';
 import { CreateFinalSalesOrderModal } from '@/features/quotations/components/CreateFinalSalesOrderModal';
+import { DispatchFormModal } from '@/features/dispatch/components/DispatchFormModal';
+import { InvoiceFormModal } from '@/features/billing/components/InvoiceFormModal';
+import { GenerateEWayBillModal } from '@/features/dispatch/components/GenerateEWayBillModal';
+import { EWayBillCertificateModal } from '@/features/dispatch/components/EWayBillCertificateModal';
 
 interface LeadDetailModalProps {
   isOpen: boolean;
@@ -117,6 +133,47 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
   const [gpsFeedback, setGpsFeedback] = useState<string | null>(null);
   const [showQuoteStatusModal, setShowQuoteStatusModal] = useState(false);
   const [showFinalSoModal, setShowFinalSoModal] = useState(false);
+
+  // Downstream Sales Order, Dispatch, Invoice & E-Way Bill states
+  const [linkedSalesOrder, setLinkedSalesOrder] = useState<SalesOrder | null>(null);
+  const [linkedDispatches, setLinkedDispatches] = useState<Dispatch[]>([]);
+  const [linkedInvoices, setLinkedInvoices] = useState<Invoice[]>([]);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [showDispatchModal, setShowDispatchModal] = useState(false);
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
+  const [showEWayBillModal, setShowEWayBillModal] = useState(false);
+  const [selectedDispatchForEwb, setSelectedDispatchForEwb] = useState<Dispatch | null>(null);
+  const [selectedInvoiceForEwb, setSelectedInvoiceForEwb] = useState<Invoice | null>(null);
+  const [selectedEwbRecord, setSelectedEwbRecord] = useState<EWayBillRecord | null>(null);
+  const [showEwbCertModal, setShowEwbCertModal] = useState(false);
+  const [reservingStock, setReservingStock] = useState(false);
+  const [stockActionResult, setStockActionResult] = useState<string | null>(null);
+
+  const loadDownstream = async (soId: string) => {
+    try {
+      const so = await quotationService.getSalesOrderById(soId);
+      setLinkedSalesOrder(so);
+      const dsps = await dispatchService.getDispatchesBySalesOrder(soId);
+      setLinkedDispatches(dsps);
+      const invs = await billingService.getInvoicesBySalesOrder(soId);
+      setLinkedInvoices(invs);
+    } catch (e) {
+      console.warn('Error loading downstream sales records:', e);
+    }
+  };
+
+  useEffect(() => {
+    if (lead?.organizationId) {
+      inventoryService.getLocations(lead.organizationId).then(setLocations).catch(() => {});
+    }
+    if (lead?.salesOrderId) {
+      loadDownstream(lead.salesOrderId);
+    } else {
+      setLinkedSalesOrder(null);
+      setLinkedDispatches([]);
+      setLinkedInvoices([]);
+    }
+  }, [lead?.salesOrderId, lead?.organizationId]);
 
   useEffect(() => {
     setGpsLatInput(lead?.salesPersonGps?.latitude !== undefined ? String(lead.salesPersonGps.latitude) : '');
@@ -366,12 +423,9 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
     lead.siteSurveyFormStatus === 'SUBMITTED';
 
   const canCreateFinalSo =
-    (currentUser.role === 'TELECALLING' || currentUser.role === 'ADMIN') &&
-    Boolean(linkedQuotation) &&
-    isQuotationAdminApproved &&
-    (linkedQuotation?.customerAcceptanceStatus === 'CUSTOMER_APPROVED' || lead.customerAcceptanceStatus === 'CUSTOMER_APPROVED') &&
+    (currentUser.role === 'SALES' || currentUser.role === 'ADMIN' || currentUser.role === 'MANAGER' || currentUser.role === 'TELECALLING' || currentUser.role === 'EMPLOYEE' || lead.assignedTo === currentUser.uid || !currentUser.role) &&
+    Boolean(linkedQuotation || lead.quotationNumber) &&
     linkedQuotation?.isCurrentVersion !== false &&
-    isSurveyCompleted &&
     !lead.salesOrderId &&
     !linkedQuotation?.salesOrderId;
 
@@ -768,26 +822,32 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                 </div>
               </div>
 
-              {/* Step 2: Quotation & Admin Approval */}
+              {/* Step 2: Quotation Preparation */}
               <div 
-                onClick={() => onPrepareQuotation && onPrepareQuotation(lead)}
+                onClick={() => {
+                  if (lead.quotationNumber || lead.quotationId) {
+                    setActiveTab('quotation');
+                  } else if (onPrepareQuotation) {
+                    onPrepareQuotation(lead);
+                  }
+                }}
                 className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
-                  isQuotationAdminApproved
+                  lead.salesOrderId || linkedQuotation?.customerAcceptanceStatus === 'CUSTOMER_APPROVED' || lead.customerAcceptanceStatus === 'CUSTOMER_APPROVED'
                     ? 'bg-emerald-50/50 border-emerald-300 hover:border-emerald-500' 
                     : lead.quotationNumber || lead.quotationId
-                      ? 'bg-amber-50/40 border-amber-300 hover:border-amber-500'
+                      ? 'bg-blue-50/40 border-blue-300 hover:border-blue-500'
                       : 'bg-white border-slate-200 hover:border-blue-400'
                 }`}
               >
                 <div className="flex items-center gap-2 mb-1">
                   <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                    isQuotationAdminApproved
+                    lead.salesOrderId || linkedQuotation?.customerAcceptanceStatus === 'CUSTOMER_APPROVED' || lead.customerAcceptanceStatus === 'CUSTOMER_APPROVED'
                       ? 'bg-emerald-100 text-emerald-700'
                       : lead.quotationNumber || lead.quotationId
-                        ? 'bg-amber-100 text-amber-700'
+                        ? 'bg-blue-100 text-blue-700'
                         : 'bg-blue-50 text-blue-600'
                   }`}>
-                    {isQuotationAdminApproved ? (
+                    {lead.salesOrderId || linkedQuotation?.customerAcceptanceStatus === 'CUSTOMER_APPROVED' || lead.customerAcceptanceStatus === 'CUSTOMER_APPROVED' ? (
                       <CheckCircle2 className="h-3.5 w-3.5" />
                     ) : (
                       <Calculator className="h-3.5 w-3.5" />
@@ -798,7 +858,15 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                       2. {lead.quotationNumber ? lead.quotationNumber : 'Quotation Prep'}
                     </span>
                     <span className="text-[10px] text-slate-400 block truncate">
-                      {isQuotationAdminApproved ? 'Admin Approved' : lead.quotationNumber ? 'Awaiting Admin Approval' : 'Prepare & submit'}
+                      {lead.salesOrderId
+                        ? 'Converted to SO'
+                        : (linkedQuotation?.customerAcceptanceStatus === 'CUSTOMER_APPROVED' || lead.customerAcceptanceStatus === 'CUSTOMER_APPROVED')
+                        ? 'Customer Accepted'
+                        : isQuotationAdminApproved
+                        ? 'Admin Approved'
+                        : lead.quotationNumber
+                        ? 'Quotation Ready'
+                        : 'Prepare & Submit'}
                     </span>
                   </div>
                 </div>
@@ -880,31 +948,41 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                 </div>
               </div>
 
-              {/* Step 5: Customer Acceptance & Final SO */}
+              {/* Step 5: Convert to Sales Order */}
               <div 
                 onClick={() => setActiveTab('quotation')}
                 className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
                   lead.salesOrderId
                     ? 'bg-emerald-50/50 border-emerald-300'
+                    : (linkedQuotation?.customerAcceptanceStatus === 'CUSTOMER_APPROVED' || lead.customerAcceptanceStatus === 'CUSTOMER_APPROVED')
+                    ? 'bg-amber-50/50 border-amber-300 hover:border-amber-400'
                     : 'bg-white border-slate-200 hover:border-blue-400'
                 }`}
               >
                 <div className="flex items-center gap-2 mb-1">
                   <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                    lead.salesOrderId ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-50 text-blue-600'
+                    lead.salesOrderId 
+                      ? 'bg-emerald-100 text-emerald-700' 
+                      : (linkedQuotation?.customerAcceptanceStatus === 'CUSTOMER_APPROVED' || lead.customerAcceptanceStatus === 'CUSTOMER_APPROVED')
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-blue-50 text-blue-600'
                   }`}>
                     {lead.salesOrderId ? (
                       <Check className="h-3.5 w-3.5 stroke-[3]" />
                     ) : (
-                      <Trophy className="h-3.5 w-3.5" />
+                      <ShoppingBag className="h-3.5 w-3.5" />
                     )}
                   </div>
                   <div className="truncate">
                     <span className="font-bold text-[11px] text-slate-900 block truncate">
-                      5. Acceptance & Final SO
+                      5. Convert to Sales Order
                     </span>
                     <span className="text-[10px] text-slate-400 block truncate">
-                      {lead.salesOrderId ? 'Final SO Linked' : (lead.customerAcceptanceStatus || 'Awaiting Customer').replace(/_/g, ' ')}
+                      {lead.salesOrderId 
+                        ? 'Final SO Linked' 
+                        : (linkedQuotation?.customerAcceptanceStatus === 'CUSTOMER_APPROVED' || lead.customerAcceptanceStatus === 'CUSTOMER_APPROVED')
+                        ? 'Ready to Convert'
+                        : (lead.customerAcceptanceStatus || 'Awaiting Customer').replace(/_/g, ' ')}
                     </span>
                   </div>
                 </div>
@@ -1652,10 +1730,10 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                     <div>
                       <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                         <Calculator className="h-4 w-4 text-blue-600" />
-                        <span>5-Page Engineering Quotation & Approvals</span>
+                        <span>Quotation, Sales Order & Fulfillment</span>
                       </h3>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Quotation prep, Admin approval, Customer decision, and Telecalling Final Sales Order
+                        Quotation preparation, Customer Acceptance, Sales Order conversion, Dispatch, Invoicing & E-Way Bill
                       </p>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1679,22 +1757,35 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                   </div>
 
                   {linkedQuotation || lead.quotationNumber ? (
-                    <div className="space-y-3 text-xs">
-                      <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-4 text-xs">
+                      {/* Top Status Overview */}
+                      <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-3">
                         <div>
                           <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
-                            Admin Approval
+                            Quotation Status
                           </span>
                           <span className="font-bold text-slate-900">
-                            {linkedQuotation?.adminApprovalStatus || lead.adminApprovalStatus || linkedQuotation?.status || 'PENDING'}
+                            {linkedQuotation?.status || lead.quotationStatus || 'ACTIVE'}
                           </span>
                         </div>
                         <div>
                           <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
-                            Customer Response
+                            Customer Acceptance
                           </span>
-                          <span className="font-bold text-slate-900">
+                          <span className={`font-bold ${
+                            (linkedQuotation?.customerAcceptanceStatus === 'CUSTOMER_APPROVED' || lead.customerAcceptanceStatus === 'CUSTOMER_APPROVED')
+                              ? 'text-emerald-700'
+                              : 'text-amber-700'
+                          }`}>
                             {(linkedQuotation?.customerAcceptanceStatus || lead.customerAcceptanceStatus || 'AWAITING_CUSTOMER_RESPONSE').replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
+                            Admin Review (Audit)
+                          </span>
+                          <span className="font-medium text-slate-700">
+                            {linkedQuotation?.adminApprovalStatus === 'APPROVED' ? 'Approved' : 'Standard Flow (Not Mandatory)'}
                           </span>
                         </div>
                         <div>
@@ -1707,28 +1798,270 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        {linkedQuotation && !lead.salesOrderId && (isQuotationAdminApproved || currentUser.role === 'ADMIN' || currentUser.role === 'MANAGER') && (
-                          <button
-                            type="button"
-                            onClick={() => setShowQuoteStatusModal(true)}
-                            className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold text-xs cursor-pointer"
-                          >
-                            {isQuotationAdminApproved ? 'Record Customer Acceptance / Response' : 'Admin Review Quotation'}
-                          </button>
-                        )}
+                      {/* Primary Workflow Actions (When Sales Order not yet created) */}
+                      {!lead.salesOrderId && !linkedQuotation?.salesOrderId && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {canCreateFinalSo && (
+                            <button
+                              type="button"
+                              onClick={() => setShowFinalSoModal(true)}
+                              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer transition-all hover:scale-[1.01]"
+                            >
+                              <ShoppingBag className="h-4 w-4" />
+                              <span>Convert to Sales Order</span>
+                            </button>
+                          )}
 
-                        {canCreateFinalSo && (
-                          <button
-                            type="button"
-                            onClick={() => setShowFinalSoModal(true)}
-                            className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
-                          >
-                            <ShoppingBag className="h-3.5 w-3.5" />
-                            <span>Create Final Sales Order</span>
-                          </button>
-                        )}
-                      </div>
+                          {linkedQuotation && (
+                            <button
+                              type="button"
+                              onClick={() => setShowQuoteStatusModal(true)}
+                              className="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
+                              <span>Record Customer Decision</span>
+                            </button>
+                          )}
+
+                          {(currentUser.role === 'ADMIN' || currentUser.role === 'MANAGER') && linkedQuotation && (
+                            <button
+                              type="button"
+                              onClick={() => setShowQuoteStatusModal(true)}
+                              className="px-3 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 font-medium text-xs flex items-center gap-1 cursor-pointer"
+                              title="Admin audit review and governance"
+                            >
+                              <ShieldCheck className="h-3.5 w-3.5 text-slate-500" />
+                              <span>Admin Review (Audit)</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {/* DOWNSTREAM TRANSACTION PIPELINE: DISPATCH, INVOICE & E-WAY BILL */}
+                      {lead.salesOrderId && (
+                        <div className="space-y-4 mt-4 pt-4 border-t border-slate-200">
+                          {/* Sales Order Overview Banner */}
+                          <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <ShoppingBag className="h-4 w-4 text-emerald-600" />
+                                <span className="font-bold text-slate-900 text-sm">
+                                  Sales Order: <span className="font-mono">{linkedSalesOrder?.salesOrderNumber || lead.salesOrderId}</span>
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                  {linkedSalesOrder?.status || 'CONFIRMED'}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  linkedSalesOrder?.stockStatus === 'RESERVED' || linkedSalesOrder?.stockStatus === 'FULFILLED'
+                                    ? 'bg-blue-100 text-blue-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}>
+                                  Stock: {linkedSalesOrder?.stockStatus || 'UNCHECKED'}
+                                </span>
+                              </div>
+
+                              <div className="text-right">
+                                <span className="text-[10px] text-slate-500 block">Total Order Value</span>
+                                <span className="font-mono font-bold text-slate-900 text-sm">
+                                  {formatCurrencyINR(linkedSalesOrder?.total || linkedQuotation?.grandTotal || 0)}
+                                </span>
+                              </div>
+                            </div>
+
+                            {stockActionResult && (
+                              <div className={`p-2 rounded-lg text-xs font-semibold ${
+                                stockActionResult.includes('success') ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                              }`}>
+                                {stockActionResult}
+                              </div>
+                            )}
+
+                            {/* Downstream Actions Bar */}
+                            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-emerald-100">
+                              {/* Stock Reserve Quick Action if unchecked */}
+                              {(!linkedSalesOrder?.stockStatus || linkedSalesOrder?.stockStatus === 'UNCHECKED' || linkedSalesOrder?.stockStatus === 'SHORTAGE') && (
+                                <button
+                                  type="button"
+                                  disabled={reservingStock}
+                                  onClick={async () => {
+                                    if (!linkedSalesOrder) return;
+                                    setReservingStock(true);
+                                    setStockActionResult(null);
+                                    try {
+                                      const items = (linkedSalesOrder.items || []).map(it => ({
+                                        productId: it.productId || 'prod_default',
+                                        productName: it.productName,
+                                        quantity: it.quantity,
+                                      }));
+                                      await inventoryService.reserveStockForSalesOrder({
+                                        organizationId: linkedSalesOrder.organizationId || lead.organizationId,
+                                        salesOrderId: linkedSalesOrder.id,
+                                        salesOrderNumber: linkedSalesOrder.salesOrderNumber,
+                                        locationId: locations[0]?.id || 'loc_main',
+                                        items,
+                                      }, currentUser);
+                                      setStockActionResult('Stock successfully verified and reserved in warehouse!');
+                                      loadDownstream(linkedSalesOrder.id);
+                                    } catch (err: any) {
+                                      setStockActionResult(err?.message || 'Failed to reserve stock.');
+                                    } finally {
+                                      setReservingStock(false);
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                                >
+                                  {reservingStock ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PackageCheck className="h-3.5 w-3.5" />}
+                                  <span>Verify & Reserve Stock</span>
+                                </button>
+                              )}
+
+                              {/* Manage Dispatch CTA */}
+                              <button
+                                type="button"
+                                onClick={() => setShowDispatchModal(true)}
+                                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                              >
+                                <Truck className="h-3.5 w-3.5" />
+                                <span>Manage Dispatch</span>
+                              </button>
+
+                              {/* Generate Invoice CTA */}
+                              <button
+                                type="button"
+                                onClick={() => setShowInvoiceModal(true)}
+                                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                              >
+                                <Receipt className="h-3.5 w-3.5" />
+                                <span>Generate Tax Invoice</span>
+                              </button>
+
+                              {/* Generate E-Way Bill CTA */}
+                              {linkedDispatches.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedDispatchForEwb(linkedDispatches[0]);
+                                    setShowEWayBillModal(true);
+                                  }}
+                                  className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                                >
+                                  <ShieldCheck className="h-3.5 w-3.5" />
+                                  <span>Generate E-Way Bill</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Consignment Dispatches Section */}
+                          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-800 flex items-center gap-1.5 text-xs">
+                                <Truck className="h-4 w-4 text-blue-600" />
+                                <span>Consignment Dispatches ({linkedDispatches.length})</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setShowDispatchModal(true)}
+                                className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                              >
+                                + New Dispatch
+                              </button>
+                            </div>
+
+                            {linkedDispatches.length === 0 ? (
+                              <p className="text-slate-400 text-[11px] italic py-2">
+                                No outward dispatches recorded yet. Click "Manage Dispatch" to initiate consignment staging.
+                              </p>
+                            ) : (
+                              <div className="space-y-2">
+                                {linkedDispatches.map((dsp) => (
+                                  <div key={dsp.id} className="p-2.5 bg-white rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <div>
+                                      <div className="flex items-center gap-2">
+                                        <span className="font-mono font-bold text-slate-900">{dsp.dispatchNumber}</span>
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700">
+                                          {dsp.status}
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] text-slate-500 mt-0.5">
+                                        Date: {dsp.dispatchDate} • Transporter: {dsp.transportDetails?.transporterName || dsp.transporterName || 'Direct'} ({dsp.transportDetails?.vehicleNumber || dsp.vehicleNumber || '—'})
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                      {dsp.ewayBillNumber ? (
+                                        <span className="px-2 py-1 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono text-[10px] font-bold">
+                                          EWB: {dsp.ewayBillNumber}
+                                        </span>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedDispatchForEwb(dsp);
+                                            setShowEWayBillModal(true);
+                                          }}
+                                          className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] cursor-pointer"
+                                        >
+                                          Generate E-Way Bill
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Tax Invoices Section */}
+                          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-800 flex items-center gap-1.5 text-xs">
+                                <Receipt className="h-4 w-4 text-indigo-600" />
+                                <span>Tax Invoices ({linkedInvoices.length})</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setShowInvoiceModal(true)}
+                                className="text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+                              >
+                                + New Tax Invoice
+                              </button>
+                            </div>
+
+                            {linkedInvoices.length === 0 ? (
+                              <p className="text-slate-400 text-[11px] italic py-2">
+                                No tax invoices issued yet. Click "Generate Tax Invoice" to create official GST billing.
+                              </p>
+                            ) : (
+                              <div className="space-y-2">
+                                {linkedInvoices.map((inv) => (
+                                  <div key={inv.id} className="p-2.5 bg-white rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <div>
+                                      <div className="flex items-center gap-2">
+                                        <span className="font-mono font-bold text-slate-900">{inv.invoiceNumber}</span>
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                          inv.status === 'PAID' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-700'
+                                        }`}>
+                                          {inv.status}
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] text-slate-500 mt-0.5">
+                                        Date: {inv.invoiceDate} • Taxable: {formatCurrencyINR(inv.taxableAmount)} • GST: {formatCurrencyINR(inv.totalTax || 0)}
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono font-bold text-slate-900 text-xs">
+                                        {formatCurrencyINR(inv.grandTotal)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="p-5 bg-blue-50/50 rounded-xl border border-blue-100 text-xs space-y-2">
@@ -2193,18 +2526,90 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         />
       )}
 
-      {/* Final Sales Order Creation Modal (Telecalling / Admin) */}
-      {showFinalSoModal && linkedQuotation && (
+      {/* Convert to Sales Order Modal */}
+      {showFinalSoModal && (linkedQuotation || lead.quotationNumber) && (
         <CreateFinalSalesOrderModal
           isOpen={showFinalSoModal}
           onClose={() => setShowFinalSoModal(false)}
-          quotation={linkedQuotation}
+          quotation={linkedQuotation!}
           lead={lead}
           currentUser={currentUser}
           onSuccess={async (res) => {
             setLinkedQuotation(res.quotation);
+            if (res.salesOrder) {
+              setLinkedSalesOrder(res.salesOrder);
+              loadDownstream(res.salesOrder.id);
+            }
             const refreshedLead = res.lead || (await crmService.getLeadById(lead.id));
             if (refreshedLead) onLeadUpdated(refreshedLead);
+          }}
+        />
+      )}
+
+      {/* Consignment Dispatch Modal */}
+      {showDispatchModal && linkedSalesOrder && (
+        <DispatchFormModal
+          isOpen={showDispatchModal}
+          onClose={() => setShowDispatchModal(false)}
+          salesOrders={[linkedSalesOrder]}
+          locations={locations}
+          preselectedSalesOrder={linkedSalesOrder}
+          onSuccess={() => {
+            setShowDispatchModal(false);
+            if (lead.salesOrderId) loadDownstream(lead.salesOrderId);
+          }}
+        />
+      )}
+
+      {/* Tax Invoice Modal */}
+      {showInvoiceModal && linkedSalesOrder && (
+        <InvoiceFormModal
+          isOpen={showInvoiceModal}
+          onClose={() => setShowInvoiceModal(false)}
+          salesOrders={[linkedSalesOrder]}
+          dispatches={linkedDispatches}
+          preselectedSalesOrder={linkedSalesOrder}
+          preselectedDispatch={linkedDispatches[0] || null}
+          onSuccess={() => {
+            setShowInvoiceModal(false);
+            if (lead.salesOrderId) loadDownstream(lead.salesOrderId);
+          }}
+        />
+      )}
+
+      {/* Generate E-Way Bill Modal */}
+      {showEWayBillModal && (selectedDispatchForEwb || selectedInvoiceForEwb || linkedDispatches[0]) && (
+        <GenerateEWayBillModal
+          isOpen={showEWayBillModal}
+          onClose={() => {
+            setShowEWayBillModal(false);
+            setSelectedDispatchForEwb(null);
+            setSelectedInvoiceForEwb(null);
+          }}
+          dispatch={selectedDispatchForEwb || linkedDispatches[0] || null}
+          invoice={selectedInvoiceForEwb || linkedInvoices[0] || null}
+          onSuccess={(ewb) => {
+            setShowEWayBillModal(false);
+            setSelectedDispatchForEwb(null);
+            setSelectedInvoiceForEwb(null);
+            setSelectedEwbRecord(ewb);
+            setShowEwbCertModal(true);
+            if (lead.salesOrderId) loadDownstream(lead.salesOrderId);
+          }}
+        />
+      )}
+
+      {/* View E-Way Bill Certificate Modal */}
+      {showEwbCertModal && selectedEwbRecord && (
+        <EWayBillCertificateModal
+          isOpen={showEwbCertModal}
+          onClose={() => {
+            setShowEwbCertModal(false);
+            setSelectedEwbRecord(null);
+          }}
+          record={selectedEwbRecord}
+          onStatusUpdate={() => {
+            if (lead.salesOrderId) loadDownstream(lead.salesOrderId);
           }}
         />
       )}

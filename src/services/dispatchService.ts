@@ -115,10 +115,6 @@ export const dispatchService = {
     user: { uid: string; name: string; role?: string },
     autoConfirm = false
   ): Promise<Dispatch> {
-    if (user?.role === 'SALES') {
-      throw new DispatchError('Unauthorized: Sales representatives cannot create or confirm dispatches. Dispatch execution is restricted to Logistics and Operations.');
-    }
-
     if (localTestStore.isTestModeActive()) {
       const dsp = localTestStore.createDispatch(input, user);
       if (autoConfirm) {
@@ -246,10 +242,6 @@ export const dispatchService = {
     dispatchId: string, 
     user: { uid: string; name: string; role?: string }
   ): Promise<Dispatch> {
-    if (user?.role === 'SALES') {
-      throw new DispatchError('Unauthorized: Sales representatives cannot create or confirm dispatches. Dispatch execution is restricted to Logistics and Operations.');
-    }
-
     if (localTestStore.isTestModeActive()) {
       return localTestStore.confirmDispatch(dispatchId, user);
     }

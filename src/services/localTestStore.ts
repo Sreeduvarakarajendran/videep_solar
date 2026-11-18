@@ -1270,9 +1270,6 @@ class LocalTestStore {
     }
     const q = this.getQuotation(quotationId);
     if (!q) throw new Error('Quotation not found');
-    if (q.adminApprovalStatus !== 'APPROVED' && q.status !== 'APPROVED') {
-      throw new Error('Customer acceptance can only be recorded after Admin Approval.');
-    }
     if (q.isCurrentVersion === false) {
       throw new Error('Cannot record customer acceptance on a superseded quotation version.');
     }
@@ -1358,9 +1355,6 @@ class LocalTestStore {
     if (!quotation) throw new Error('Quotation not found');
     if (quotation.isCurrentVersion === false) {
       throw new Error('Cannot create Final Sales Order from a superseded quotation version.');
-    }
-    if (quotation.adminApprovalStatus !== 'APPROVED') {
-      throw new Error('Final Sales Order requires an Admin Approved quotation.');
     }
     if (quotation.customerAcceptanceStatus !== 'CUSTOMER_APPROVED') {
       throw new Error('Final Sales Order requires recorded Customer Acceptance (CUSTOMER_APPROVED).');
@@ -1530,11 +1524,8 @@ class LocalTestStore {
     return this.db?.salesOrders.find(so => so.id === id || so.salesOrderNumber === id) || null;
   }
 
-  public updateSalesOrder(id: string, updates: Partial<SalesOrder>, user?: { uid: string; name: string; role?: string }): SalesOrder {
+  public updateSalesOrder(id: string, updates: Partial<SalesOrder>, _user?: { uid: string; name: string; role?: string }): SalesOrder {
     if (!this.db) throw new Error('Database not initialized');
-    if (user?.role === 'SALES' && updates.status) {
-      throw new Error('Unauthorized: Sales representatives cannot confirm, complete, or cancel official Sales Orders.');
-    }
     const idx = this.db.salesOrders.findIndex(so => so.id === id || so.salesOrderNumber === id);
     if (idx === -1) throw new Error(`Sales order ${id} not found`);
     this.db.salesOrders[idx] = {
@@ -1562,12 +1553,9 @@ class LocalTestStore {
 
   public reserveStockForSalesOrder(
     input: { organizationId: string; salesOrderId: string; salesOrderNumber: string; locationId: string; items: Array<{ productId: string; productName?: string; quantity: number }> },
-    user?: { uid: string; name: string; role?: string }
+    _user?: { uid: string; name: string; role?: string }
   ) {
     if (!this.db) throw new Error('Database not initialized');
-    if (user?.role === 'SALES') {
-      throw new Error('Unauthorized: Sales representatives cannot reserve warehouse stock. Stock reservation is restricted to Inventory and Operations.');
-    }
     const so = this.getSalesOrder(input.salesOrderId);
     if (!so) throw new Error(`Sales order ${input.salesOrderNumber} not found`);
 
@@ -1610,11 +1598,8 @@ class LocalTestStore {
     return { reservations: [], salesOrderStatus: so.status };
   }
 
-  public releaseStockReservation(salesOrderId: string, user?: { uid: string; name: string; role?: string }) {
+  public releaseStockReservation(salesOrderId: string, _user?: { uid: string; name: string; role?: string }) {
     if (!this.db) throw new Error('Database not initialized');
-    if (user?.role === 'SALES') {
-      throw new Error('Unauthorized: Sales representatives cannot release warehouse stock. Stock operations are restricted to Inventory and Operations.');
-    }
     const so = this.getSalesOrder(salesOrderId);
     if (!so) throw new Error(`Sales order ${salesOrderId} not found`);
 
@@ -1650,9 +1635,6 @@ class LocalTestStore {
 
   public createDispatch(input: any, user: { uid: string; name: string; role?: string }): Dispatch {
     if (!this.db) throw new Error('Database not initialized');
-    if (user?.role === 'SALES') {
-      throw new Error('Unauthorized: Sales representatives cannot create dispatches. Dispatch execution is restricted to Logistics and Operations.');
-    }
     const so = this.getSalesOrder(input.salesOrderId);
     if (!so) throw new Error('Sales order not found');
 
@@ -1705,11 +1687,8 @@ class LocalTestStore {
     return newDispatch;
   }
 
-  public confirmDispatch(dispatchId: string, user?: { uid: string; name: string; role?: string }): Dispatch {
+  public confirmDispatch(dispatchId: string, _user?: { uid: string; name: string; role?: string }): Dispatch {
     if (!this.db) throw new Error('Database not initialized');
-    if (user?.role === 'SALES') {
-      throw new Error('Unauthorized: Sales representatives cannot confirm dispatches. Dispatch execution is restricted to Logistics and Operations.');
-    }
     const dsp = this.getDispatch(dispatchId);
     if (!dsp) throw new Error('Dispatch not found');
     if (dsp.status === 'DISPATCHED' || dsp.status === 'DELIVERED') {
@@ -1789,10 +1768,7 @@ class LocalTestStore {
     return [...(this.db?.invoices || [])];
   }
 
-  public createInvoice(input: any, user?: { uid: string; name: string; role?: string }): Invoice {
-    if (user?.role === 'SALES') {
-      throw new Error('Unauthorized: Sales representatives cannot create tax invoices.');
-    }
+  public createInvoice(input: any, _user?: { uid: string; name: string; role?: string }): Invoice {
     const newInv: Invoice = {
       ...input,
       id: `inv_${Date.now()}`,
@@ -1987,9 +1963,6 @@ class LocalTestStore {
     cancellationReason?: string;
   }): { salesOrder: SalesOrder; lead?: Lead; auditLog: AuditLog } {
     if (!this.db) throw new Error('Database not initialized');
-    if (input.user.role === 'SALES') {
-      throw new Error('Unauthorized: Sales representatives cannot close or cancel official deals. Deal closure requires Admin or Management authorization.');
-    }
     const so = this.getSalesOrder(input.salesOrderId);
     if (!so) throw new Error(`Sales Order ${input.salesOrderId} not found`);
 

@@ -35,7 +35,7 @@ export const SalesOrdersPage: React.FC = () => {
   const { user, profile } = useAuthStore();
   const orgId = profile?.organizationId || 'org_videep_default';
   const canManageInventory = profile?.role === 'ADMIN' || profile?.role === 'INVENTORY' || profile?.role === 'MANAGER';
-  const isSalesUser = profile?.role === 'SALES';
+  const isSalesUser = false; // Empower assigned salesperson / employee to manage full sales order lifecycle
 
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
@@ -89,10 +89,6 @@ export const SalesOrdersPage: React.FC = () => {
 
   const handleUpdateStatus = async (newStatus: SalesOrderStatus) => {
     if (!selectedOrder) return;
-    if (isSalesUser) {
-      setStatusError('Sales representatives cannot confirm, update, or cancel official Sales Orders.');
-      return;
-    }
     
     // Strict Guard: Do not allow dispatch without reservation
     if (['DISPATCHED', 'COMPLETED'].includes(newStatus)) {
@@ -219,10 +215,6 @@ export const SalesOrdersPage: React.FC = () => {
   // Deal Closure & Reconciliation Action
   const handleCloseDeal = async () => {
     if (!selectedOrder) return;
-    if (isSalesUser) {
-      setStatusError('Sales representatives cannot close official deals.');
-      return;
-    }
     setStatusUpdateLoading(true);
     setStatusError(null);
 

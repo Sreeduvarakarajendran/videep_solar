@@ -85,7 +85,7 @@ function createFallbackEwbRecord(dsp: Dispatch): EWayBillRecord {
 export const DispatchPage: React.FC = () => {
   const { profile } = useAuthStore();
   const orgId = profile?.organizationId || 'org_videep_default';
-  const canCreateDispatch = profile?.role === 'ADMIN' || profile?.role === 'INVENTORY' || profile?.role === 'MANAGER';
+  const canCreateDispatch = profile?.role === 'ADMIN' || profile?.role === 'INVENTORY' || profile?.role === 'MANAGER' || profile?.role === 'SALES';
 
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);

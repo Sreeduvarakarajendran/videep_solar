@@ -2548,10 +2548,6 @@ export const crmService = {
       });
     }
 
-    if (user.role === 'SALES') {
-      throw new Error('Unauthorized: Sales representatives cannot close or cancel official deals. Deal closure requires Admin or Management authorization.');
-    }
-
     const soDoc = await getDoc(doc(db, 'salesOrders', salesOrderId));
     if (!soDoc.exists()) throw new Error(`Sales Order ${salesOrderId} not found`);
     const so = { id: soDoc.id, ...soDoc.data() } as SalesOrder;

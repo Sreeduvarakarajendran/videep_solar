@@ -30,7 +30,7 @@ const INITIAL_MOCK_INVOICES: Invoice[] = [];
 export const InvoicesPage: React.FC = () => {
   const { profile } = useAuthStore();
   const orgId = profile?.organizationId || 'org_videep_default';
-  const canCreateInvoice = profile?.role === 'ADMIN' || profile?.role === 'ACCOUNTS' || profile?.role === 'MANAGER';
+  const canCreateInvoice = profile?.role === 'ADMIN' || profile?.role === 'ACCOUNTS' || profile?.role === 'MANAGER' || profile?.role === 'SALES';
   const canRecordPayment = profile?.role === 'ADMIN' || profile?.role === 'ACCOUNTS' || profile?.role === 'MANAGER';
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);

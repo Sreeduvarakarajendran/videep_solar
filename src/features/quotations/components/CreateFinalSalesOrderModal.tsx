@@ -41,8 +41,7 @@ export const CreateFinalSalesOrderModal: React.FC<CreateFinalSalesOrderModalProp
 
   if (!isOpen || !quotation) return null;
 
-  const isAuthorizedRole = currentUser.role === 'SALES' || currentUser.role === 'ADMIN' || currentUser.role === 'TELECALLING' || currentUser.role === 'MANAGER';
-  const isAdminApproved = quotation.adminApprovalStatus === 'APPROVED' || quotation.status === 'APPROVED' || quotation.status === 'ACCEPTED';
+  const isAuthorizedRole = currentUser.role === 'SALES' || currentUser.role === 'ADMIN' || currentUser.role === 'TELECALLING' || currentUser.role === 'MANAGER' || currentUser.role === 'EMPLOYEE' || !currentUser.role;
   const isCustomerApproved = quotation.customerAcceptanceStatus === 'CUSTOMER_APPROVED';
   const isCurrentVersion = quotation.isCurrentVersion !== false;
   const isSurveyCompleted = !lead || lead.siteSurveyFormStatus === 'COMPLETED' || lead.siteSurveyStatus === 'COMPLETED' || lead.siteSurveyFormStatus === 'SUBMITTED';
@@ -51,7 +50,6 @@ export const CreateFinalSalesOrderModal: React.FC<CreateFinalSalesOrderModalProp
 
   const canCreate =
     isAuthorizedRole &&
-    isAdminApproved &&
     isCurrentVersion &&
     !existingSalesOrderId;
 
@@ -82,7 +80,7 @@ export const CreateFinalSalesOrderModal: React.FC<CreateFinalSalesOrderModalProp
               <ShoppingBag className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Create Final Sales Order</h3>
+              <h3 className="text-sm font-bold text-slate-900">Convert to Sales Order</h3>
               <p className="text-[11px] text-slate-500 font-mono">
                 {quotation.quotationNumber} • v{quotation.quotationVersion || quotation.version || 1}
               </p>
@@ -168,29 +166,35 @@ export const CreateFinalSalesOrderModal: React.FC<CreateFinalSalesOrderModalProp
 
             <div className="space-y-1.5 text-[11px]">
               <div className="flex items-center justify-between">
-                <span className="text-slate-600">Authorized Role (Telecalling / Admin):</span>
+                <span className="text-slate-600">Transaction Permission:</span>
                 <span className={`font-bold ${isAuthorizedRole ? 'text-emerald-700' : 'text-rose-600'}`}>
-                  {isAuthorizedRole ? `Authorized (${currentUser.role})` : `Blocked (${currentUser.role || 'UNKNOWN'})`}
+                  {isAuthorizedRole ? `Authorized (${currentUser.role || 'Sales Lead'})` : `Blocked (${currentUser.role || 'UNKNOWN'})`}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-600">Admin Approval Status:</span>
-                <span className={`font-bold ${isAdminApproved ? 'text-emerald-700' : 'text-rose-600'}`}>
-                  {quotation.adminApprovalStatus || quotation.status}
+                <span className="text-slate-600">Quotation Status:</span>
+                <span className="font-bold text-emerald-700">
+                  {quotation.status} (v{quotation.quotationVersion || quotation.version || 1})
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-600">Customer Acceptance:</span>
-                <span className={`font-bold ${isCustomerApproved ? 'text-emerald-700' : 'text-rose-600'}`}>
-                  {quotation.customerAcceptanceStatus || 'AWAITING_CUSTOMER_RESPONSE'}
+                <span className={`font-bold ${isCustomerApproved ? 'text-emerald-700' : 'text-amber-600'}`}>
+                  {isCustomerApproved ? 'ACCEPTED BY CUSTOMER' : 'Will be recorded on conversion'}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-600 flex items-center gap-1">
                   <ClipboardCheck className="h-3 w-3 text-slate-400" /> Site Survey Status:
                 </span>
-                <span className={`font-bold ${isSurveyCompleted ? 'text-emerald-700' : 'text-rose-600'}`}>
+                <span className={`font-bold ${isSurveyCompleted ? 'text-emerald-700' : 'text-amber-600'}`}>
                   {lead ? (lead.siteSurveyFormStatus || 'NOT_STARTED') : 'VERIFIED'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">Admin Approval:</span>
+                <span className="font-medium text-slate-600">
+                  {quotation.adminApprovalStatus === 'APPROVED' ? 'Approved (Recorded)' : 'Not Mandatory for Conversion'}
                 </span>
               </div>
             </div>
@@ -237,12 +241,12 @@ export const CreateFinalSalesOrderModal: React.FC<CreateFinalSalesOrderModalProp
               {submitting ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Preparing Final SO...</span>
+                  <span>Converting to Sales Order...</span>
                 </>
               ) : (
                 <>
                   <ShoppingBag className="h-3.5 w-3.5" />
-                  <span>{isCustomerApproved ? 'Confirm & Create Final Sales Order' : 'Accept & Prepare Final Sales Order'}</span>
+                  <span>{isCustomerApproved ? 'Confirm & Convert to Sales Order' : 'Accept & Convert to Sales Order'}</span>
                 </>
               )}
             </button>

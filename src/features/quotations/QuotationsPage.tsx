@@ -462,16 +462,11 @@ export const QuotationsPage: React.FC = () => {
                   const custResponse = q.customerAcceptanceStatus || 'AWAITING_CUSTOMER_RESPONSE';
                   const isEligibleForFinalSo =
                     (canCreateFinalSo || canApprove || profile?.role === 'SALES') &&
-                    (q.adminApprovalStatus === 'APPROVED' || q.status === 'APPROVED') &&
                     q.isCurrentVersion !== false &&
                     !q.salesOrderId;
                   const canActionStatus =
                     !q.salesOrderId &&
-                    (canApprove ||
-                      ((profile?.role === 'SALES' ||
-                        (profile?.role === 'TELECALLING' &&
-                          Boolean(linkedLead?.telecallingDetails?.selfHandled && linkedLead?.assignedTo === currentUser.uid))) &&
-                        (q.adminApprovalStatus === 'APPROVED' || q.status === 'APPROVED' || q.status === 'SENT')));
+                    (canApprove || profile?.role === 'SALES' || profile?.role === 'TELECALLING' || Boolean(linkedLead?.assignedTo === currentUser.uid));
 
                   return (
                     <tr key={q.id} className="hover:bg-slate-50/70 transition-colors">
@@ -580,11 +575,11 @@ export const QuotationsPage: React.FC = () => {
                           {isEligibleForFinalSo && (
                             <button
                               onClick={() => setFinalSoTargetQuotation(q)}
-                              title="Customer Accepted: Prepare Final Sales Order"
+                              title="Convert Quotation to Sales Order"
                               className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-2xs flex items-center gap-1 cursor-pointer transition-colors"
                             >
                               <ShoppingBag className="h-3 w-3" />
-                              <span>Accept & Prepare SO</span>
+                              <span>Convert to SO</span>
                             </button>
                           )}
                         </div>

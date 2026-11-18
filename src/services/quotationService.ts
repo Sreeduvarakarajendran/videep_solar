@@ -1216,10 +1216,6 @@ export const quotationService = {
     const quote = await this.getQuotationById(quotationId);
     if (!quote) throw new Error('Quotation not found.');
 
-    if (quote.adminApprovalStatus !== 'APPROVED' && quote.status !== 'APPROVED' && quote.status !== 'ACCEPTED') {
-      throw new Error('Cannot prepare Final Sales Order: Quotation must be Admin Approved first.');
-    }
-
     // 1. Record customer acceptance if not already recorded
     if (quote.customerAcceptanceStatus !== 'CUSTOMER_APPROVED' || quote.status !== 'ACCEPTED') {
       await this.recordCustomerAcceptance(
@@ -1267,9 +1263,6 @@ export const quotationService = {
       if (!quotation) throw new Error('Quotation not found.');
       if (quotation.status === 'REJECTED' || quotation.status === 'EXPIRED' || quotation.status === 'CANCELLED') {
         throw new Error(`Quotation in '${quotation.status}' state cannot be converted to a Final Sales Order.`);
-      }
-      if (quotation.adminApprovalStatus !== 'APPROVED' && quotation.status !== 'APPROVED') {
-        throw new Error('Cannot create Final Sales Order: Quotation is not Admin Approved.');
       }
       if (quotation.isCurrentVersion === false) {
         throw new Error('Cannot create Final Sales Order from a superseded quotation version.');
@@ -1385,9 +1378,6 @@ export const quotationService = {
 
       if (quotation.status === 'REJECTED' || quotation.status === 'EXPIRED' || quotation.status === 'CANCELLED') {
         throw new Error(`Quotation in '${quotation.status}' state cannot be converted to a Final Sales Order.`);
-      }
-      if (quotation.adminApprovalStatus !== 'APPROVED' && quotation.status !== 'APPROVED') {
-        throw new Error('Cannot create Final Sales Order: Quotation is not Admin Approved.');
       }
       if (quotation.isCurrentVersion === false) {
         throw new Error('Cannot create Final Sales Order from a superseded quotation version.');
@@ -1659,10 +1649,6 @@ export const quotationService = {
     newStatus: SalesOrderStatus, 
     user: { uid: string; name: string; role?: string }
   ): Promise<SalesOrder> {
-    if (user.role === 'SALES') {
-      throw new Error('Unauthorized: Sales representatives cannot confirm, complete, or cancel official Sales Orders. Sales order status updates require Operations or Admin authorization.');
-    }
-
     if (localTestStore.isTestModeActive()) {
       return localTestStore.updateSalesOrder(salesOrderId, {
         status: newStatus,

@@ -184,10 +184,6 @@ export const billingService = {
     input: CreateInvoiceInput, 
     user: { uid: string; name: string; role?: string }
   ): Promise<Invoice> {
-    if (user?.role === 'SALES') {
-      throw new BillingError('Unauthorized: Sales representatives cannot create, edit, or issue tax invoices.');
-    }
-
     const now = new Date().toISOString();
     const invoiceType: InvoiceType = input.invoiceType || 'TAX_INVOICE';
 
@@ -675,6 +671,19 @@ export const billingService = {
     const snap = await getDoc(doc(db, 'invoices', invoiceId));
     if (!snap.exists()) return null;
     return { id: snap.id, ...snap.data() } as Invoice;
+  },
+
+  async getInvoicesBySalesOrder(salesOrderId: string): Promise<Invoice[]> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getInvoices().filter(i => i.salesOrderId === salesOrderId && !(i as any).isDeleted);
+    }
+    const invRef = collection(db, 'invoices');
+    const q = query(invRef, where('salesOrderId', '==', salesOrderId));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map(d => ({ id: d.id, ...d.data() } as Invoice))
+      .filter(i => !(i as any).isDeleted)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   },
 
   /**

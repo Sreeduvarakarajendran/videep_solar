@@ -40,12 +40,8 @@ export const QuotationStatusModal: React.FC<QuotationStatusModalProps> = ({
   const userName = profile?.name || profile?.displayName || user?.displayName || 'User';
 
   const isAdminOrManager = userRole === 'ADMIN' || userRole === 'MANAGER';
-  const isSelfHandlingTelecaller =
-    userRole === 'TELECALLING' &&
-    Boolean(lead?.telecallingDetails?.selfHandled && lead?.assignedTo === userId);
   const canRecordCustomer =
-    (isAdminOrManager || userRole === 'SALES' || isSelfHandlingTelecaller) &&
-    (quotation.adminApprovalStatus === 'APPROVED' || quotation.status === 'APPROVED' || quotation.status === 'SENT') &&
+    (isAdminOrManager || userRole === 'SALES' || userRole === 'TELECALLING' || Boolean(lead?.assignedTo === userId)) &&
     quotation.isCurrentVersion !== false;
 
   const isSurveyCompleted =
@@ -55,10 +51,10 @@ export const QuotationStatusModal: React.FC<QuotationStatusModalProps> = ({
     lead.siteSurveyFormStatus === 'SUBMITTED';
 
   const [selectedAction, setSelectedAction] = useState<ModalAction | null>(
-    isAdminOrManager && quotation.status === 'PENDING_ADMIN_APPROVAL'
-      ? { kind: 'ADMIN', status: 'APPROVED' }
-      : canRecordCustomer
-        ? { kind: 'CUSTOMER', decision: 'CUSTOMER_APPROVED' }
+    canRecordCustomer
+      ? { kind: 'CUSTOMER', decision: 'CUSTOMER_APPROVED' }
+      : isAdminOrManager
+        ? { kind: 'ADMIN', status: 'APPROVED' }
         : null
   );
   const [confirmationMethod, setConfirmationMethod] = useState<'WRITTEN_PROPOSAL' | 'WHATSAPP_CONFIRMATION' | 'EMAIL' | 'IN_PERSON'>('WRITTEN_PROPOSAL');

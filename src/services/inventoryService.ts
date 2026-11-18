@@ -674,10 +674,6 @@ export const inventoryService = {
     input: ReserveStockInput, 
     user: { uid: string; name: string; role?: string }
   ): Promise<{ reservations: StockReservation[]; salesOrderStatus: string }> {
-    if (user?.role === 'SALES') {
-      throw new Error('Unauthorized: Sales representatives cannot reserve warehouse stock. Stock reservation is restricted to Inventory and Operations.');
-    }
-
     if (localTestStore.isTestModeActive()) {
       try {
         return localTestStore.reserveStockForSalesOrder(input, user);
@@ -938,10 +934,6 @@ export const inventoryService = {
     user: { uid: string; name: string; role?: string },
     organizationId: string
   ): Promise<void> {
-    if (user?.role === 'SALES') {
-      throw new Error('Unauthorized: Sales representatives cannot release warehouse stock. Stock operations are restricted to Inventory and Operations.');
-    }
-
     if (localTestStore.isTestModeActive()) {
       localTestStore.releaseStockReservation(salesOrderId, user);
       return;
