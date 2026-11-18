@@ -209,7 +209,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
 
         <View style={styles.row}>
           <Text style={styles.label}>Customer Name:</Text>
-          <Text style={[styles.value, styles.boldNavy]}>{p2?.customerName || lead.contactPerson || lead.name || '-'}</Text>
+          <Text style={[styles.value, styles.boldNavy]}>
+            {lead.customerDisplayName || (lead.nameSource === 'EB_BILL' && lead.ebConsumerName ? lead.ebConsumerName : null) || lead.ebConsumerName || p2?.customerName || lead.contactPerson || lead.name || '-'}
+          </Text>
         </View>
         <View style={styles.row}>
           <Text style={styles.label}>Contact Mobile:</Text>

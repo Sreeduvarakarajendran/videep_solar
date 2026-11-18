@@ -30,6 +30,7 @@ import {
 } from '@/types';
 import { crmService } from '@/services/crmService';
 import { CreateFinalSalesOrderModal } from '@/features/quotations/components/CreateFinalSalesOrderModal';
+import { getCanonicalCustomerName } from '../utils/leadUtils';
 
 export type TelecallingBucket =
   | 'ALL'
@@ -431,7 +432,7 @@ export const TelecallingDashboardView: React.FC<TelecallingDashboardViewProps> =
                     <tr key={lead.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4">
                         <div className="font-mono font-bold text-amber-600">{lead.leadNumber}</div>
-                        <div className="font-semibold text-slate-900">{lead.contactPerson || lead.name}</div>
+                        <div className="font-semibold text-slate-900">{getCanonicalCustomerName(lead)}</div>
                         <div className="text-[11px] font-mono text-slate-500">{lead.phone}</div>
                       </td>
 

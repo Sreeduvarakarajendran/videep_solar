@@ -3,11 +3,21 @@ import { useNavigate, Link } from 'react-router-dom';
 import { authService } from '@/services/authService';
 import { useAuthStore } from '@/stores/useAuthStore';
 import logoImg from '@/assets/logo.png';
-import { Lock, Mail, AlertCircle, ArrowRight, ShieldCheck, Loader2 } from 'lucide-react';
+import { 
+  Lock, 
+  User, 
+  AlertCircle, 
+  ArrowRight, 
+  ShieldCheck, 
+  Loader2, 
+  Eye, 
+  EyeOff 
+} from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [localErrorMsg, setErrorMsg] = useState<string | null>(null);
   const authError = useAuthStore((s) => s.error);
@@ -18,18 +28,36 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
     useAuthStore.getState().setError(null);
+
+    const cleanIdentifier = identifier.trim();
+    if (!cleanIdentifier || !password) {
+      setErrorMsg('Please enter both your phone number/email and password.');
+      return;
+    }
+
     setLoading(true);
 
     try {
-      await authService.login(email.trim(), password);
+      await authService.login(cleanIdentifier, password);
       navigate('/dashboard');
     } catch (err: unknown) {
       console.error('Login error:', err);
-      const msg = err instanceof Error ? err.message : 'Invalid email or password.';
-      if (msg.includes('user-not-found') || msg.includes('wrong-password') || msg.includes('invalid-credential')) {
-        setErrorMsg('Invalid email or password. Please verify your credentials.');
-      } else if (msg.includes('too-many-requests')) {
+      const msg = err instanceof Error ? err.message : 'Invalid credentials.';
+      const lower = msg.toLowerCase();
+
+      if (
+        lower.includes('user-not-found') ||
+        lower.includes('wrong-password') ||
+        lower.includes('invalid-credential') ||
+        lower.includes('invalid-login-credentials')
+      ) {
+        setErrorMsg('Invalid phone number/email or password. Please verify your credentials.');
+      } else if (lower.includes('too-many-requests')) {
         setErrorMsg('Access temporarily blocked due to multiple failed login attempts. Please reset your password or try later.');
+      } else if (lower.includes('user-disabled') || lower.includes('deactivated') || lower.includes('suspended')) {
+        setErrorMsg('This account has been deactivated or disabled. Please contact your Videep administrator.');
+      } else if (lower.includes('network') || lower.includes('offline')) {
+        setErrorMsg('Network error: Unable to connect to authentication server. Please check your internet connection.');
       } else {
         setErrorMsg(msg);
       }
@@ -66,7 +94,7 @@ export const LoginPage: React.FC = () => {
           <div className="mb-6">
             <h2 className="text-lg font-bold text-navy-900">Sign In to Your Account</h2>
             <p className="text-xs text-slate-500 mt-1">
-              Enter your work credentials to access company records.
+              Enter your phone number or email address to access company records.
             </p>
           </div>
 
@@ -80,16 +108,17 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Work Email Address
+                Phone Number or Email Address
               </label>
               <div className="relative">
-                <Mail className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                <User className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                 <input
-                  type="email"
+                  type="text"
                   required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@company.com"
+                  autoComplete="username"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="Enter phone number or email address"
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-navy-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-solar-500 focus:border-transparent focus:bg-white transition-all"
                 />
               </div>
@@ -110,13 +139,27 @@ export const LoginPage: React.FC = () => {
               <div className="relative">
                 <Lock className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-navy-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-solar-500 focus:border-transparent focus:bg-white transition-all"
+                  placeholder="Enter your password"
+                  className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-navy-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-solar-500 focus:border-transparent focus:bg-white transition-all"
                 />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 focus:outline-none p-0.5 rounded cursor-pointer"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
               </div>
             </div>
 
@@ -138,7 +181,6 @@ export const LoginPage: React.FC = () => {
               )}
             </button>
           </form>
-
 
           {/* Footer Tenant Info */}
           <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-center gap-2 text-xs text-slate-500">

@@ -315,11 +315,11 @@ export function generateCRMExcelWorkbook(options: CRMExcelExportOptions): XLSX.W
     // Lead Identification
     const leadId = l.id || '-';
     const refNum = l.leadNumber || l.id || '-';
-    const customerName = l.contactPerson || l.name || 'Not Specified';
+    const customerName = l.customerDisplayName || l.ebConsumerName || l.contactPerson || l.name || 'Not Specified';
     const company = l.companyName || '-';
 
     // Contact Information
-    const contactPerson = l.contactPerson || l.name || '-';
+    const contactPerson = l.customerDisplayName || l.ebConsumerName || l.contactPerson || l.name || '-';
     const phone = l.phone || l.altPhone || '-';
     const email = l.email || '-';
 
@@ -346,7 +346,8 @@ export function generateCRMExcelWorkbook(options: CRMExcelExportOptions): XLSX.W
     const requirements = l.requirement || l.remarks || '-';
 
     // Solar Project Information
-    const consumerNo = l.discomDetails?.discomConsumerNumber || 
+    const consumerNo = l.ebServiceNumber ||
+      l.discomDetails?.discomConsumerNumber || 
       l.siteSurveyChecklist?.consumerNo || 
       l.salesOrderForm?.tnebConsumerNumber || 
       '-';

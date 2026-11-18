@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Lead, LeadStatus } from '@/types';
 import { crmService } from '@/services/crmService';
+import { getCanonicalCustomerName } from '../utils/leadUtils';
 
 interface StatusTransitionModalProps {
   isOpen: boolean;
@@ -110,7 +111,7 @@ export const StatusTransitionModal: React.FC<StatusTransitionModalProps> = ({
               <h3 className="text-sm font-bold text-foreground">
                 {isWon ? 'Mark Lead as WON! 🏆' : isLost ? 'Mark Lead as LOST' : `Change Status to ${targetStatus}`}
               </h3>
-              <p className="text-[11px] text-muted-foreground">Lead: {lead.leadNumber} ({lead.contactPerson})</p>
+              <p className="text-[11px] text-muted-foreground">Lead: {lead.leadNumber} ({getCanonicalCustomerName(lead)})</p>
             </div>
           </div>
           <button

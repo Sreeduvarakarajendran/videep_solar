@@ -61,6 +61,7 @@ import { formatCurrencyINR } from '@/lib/utils';
 import { CustomerServiceDetailsPdfCard } from './CustomerServiceDetailsPdfCard';
 import { PDFExtractionReviewModal } from './PDFExtractionReviewModal';
 import { sanitizeLeadNumber, sanitizeText } from '@/lib/sanitizer';
+import { getCanonicalCustomerName } from '../utils/leadUtils';
 import { PDFViewerModal } from './PDFViewerModal';
 import { QuotationStatusModal } from '@/features/quotations/components/QuotationStatusModal';
 import { CreateFinalSalesOrderModal } from '@/features/quotations/components/CreateFinalSalesOrderModal';
@@ -195,17 +196,21 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
   const handleApplyPdfAutofill = async (
     target: 'salesOrderForm' | 'technicalSurvey' | 'both',
     updatedSalesForm?: Partial<SalesOrderFormData>,
-    updatedSurvey?: Partial<SiteSurveyChecklistData>
+    updatedSurvey?: Partial<SiteSurveyChecklistData>,
+    confirmedCustomerName?: string
   ) => {
     if (!lead) return;
 
     try {
+      const verifiedName = confirmedCustomerName?.trim() || reviewPdf?.extractedData?.consumerName?.trim() || updatedSalesForm?.customerName?.trim();
+      const primaryName = verifiedName || lead.contactPerson || lead.name || '';
+
       const mergedSalesForm: SalesOrderFormData = {
         ...(lead.salesOrderForm || {
-          customerName: lead.contactPerson || lead.name || '',
+          customerName: primaryName,
           customerContactNumber: lead.phone || '',
           billingAddress: lead.address || '',
-          tnebConsumerName: '',
+          tnebConsumerName: primaryName,
           tnebConsumerNumber: '',
           tnebRegisteredMobileNumber: lead.phone || '',
           ebSanctionedLoadAndPhase: '',
@@ -221,6 +226,8 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
           subsidy: '',
         }),
         ...(updatedSalesForm || {}),
+        customerName: primaryName,
+        tnebConsumerName: primaryName,
       };
 
       const mergedSurvey: SiteSurveyChecklistData = {
@@ -229,14 +236,34 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
           location: lead.city || '',
           district: lead.state || '',
           surveyorName: currentUser.name,
-          customerName: lead.contactPerson || '',
+          customerName: primaryName,
           contactNumber: lead.phone || '',
           proposedPlantCapacity: lead.capacityKw ? `${lead.capacityKw} kW` : '',
         }),
         ...(updatedSurvey || {}),
+        customerName: primaryName,
+        existingEbName: primaryName,
       };
 
       const updates: Partial<Lead> = {};
+
+      if (verifiedName) {
+        // Automatic Lead Name Update:
+        // The Consumer Name extracted from the EB Bill must become the primary Lead Name.
+        updates.contactPerson = verifiedName;
+        updates.name = verifiedName;
+        updates.customerDisplayName = verifiedName;
+        updates.ebConsumerName = reviewPdf?.extractedData?.consumerName || verifiedName;
+        updates.ebServiceNumber = reviewPdf?.extractedData?.serviceNumber || reviewPdf?.extractedData?.consumerNumber || lead.ebServiceNumber;
+        updates.ebBillDocumentReference = reviewPdf?.id || lead.serviceDetailsPdf?.id;
+        updates.nameSource = 'EB_BILL';
+        updates.nameVerified = true;
+
+        if (!lead.companyName || lead.companyName === lead.contactPerson) {
+          updates.companyName = verifiedName;
+        }
+      }
+
       if (target === 'salesOrderForm' || target === 'both') {
         updates.salesOrderForm = mergedSalesForm;
         // Keep status as-is or DRAFT (never automatically mark as COMPLETED)
@@ -641,8 +668,8 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
             </span>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2 flex-wrap">
-                <span>{sanitizeText(lead.contactPerson || lead.name)}</span>
-                {lead.companyName && (
+                <span>{sanitizeText(getCanonicalCustomerName(lead))}</span>
+                {lead.companyName && lead.companyName !== getCanonicalCustomerName(lead) && (
                   <span className="text-xs sm:text-sm font-normal text-slate-400">
                     ({sanitizeText(lead.companyName)})
                   </span>
@@ -1056,9 +1083,9 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
 
                       <div className="space-y-1.5 text-xs">
                         <div className="grid grid-cols-[105px_10px_1fr] items-center">
-                          <span className="text-slate-500 font-medium">Contact Person</span>
+                          <span className="text-slate-500 font-medium">Customer Name</span>
                           <span className="text-slate-400">:</span>
-                          <span className="text-slate-900 font-semibold truncate">{sanitizeText(lead.contactPerson || lead.name)}</span>
+                          <span className="text-slate-900 font-semibold truncate">{sanitizeText(getCanonicalCustomerName(lead))}</span>
                         </div>
                         <div className="grid grid-cols-[105px_10px_1fr] items-center">
                           <span className="text-slate-500 font-medium">Company</span>

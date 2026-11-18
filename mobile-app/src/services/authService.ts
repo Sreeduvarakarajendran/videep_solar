@@ -2,13 +2,15 @@ import {
   signInWithEmailAndPassword, 
   signOut, 
   sendPasswordResetEmail,
+  updatePassword,
   User
 } from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth, db } from '../config/firebase';
 import { UserProfile, SystemRole } from '../types';
 import { DEFAULT_ORGANIZATION_ID } from '../config/constants';
+import { resolveLoginIdentifier } from '../utils/authUtils';
 
 const VALID_ROLES: SystemRole[] = [
   'ADMIN',
@@ -41,11 +43,25 @@ export function resolveRoleFromEmail(email: string): SystemRole {
 
 export const authService = {
   /**
-   * Firebase Email & Password Authentication
+   * Firebase Authentication with Phone Number or Email + Password
    */
-  async login(email: string, pass: string): Promise<User> {
-    const cred = await signInWithEmailAndPassword(auth, email.trim(), pass);
+  async login(identifier: string, pass: string): Promise<User> {
+    const resolvedEmail = resolveLoginIdentifier(identifier);
+    const cred = await signInWithEmailAndPassword(auth, resolvedEmail, pass);
     return cred.user;
+  },
+
+  /**
+   * Update password and clear mustChangePassword flag
+   */
+  async changePassword(newPassword: string): Promise<void> {
+    if (!auth.currentUser) throw new Error('No authenticated user session found.');
+    await updatePassword(auth.currentUser, newPassword);
+    const userDocRef = doc(db, 'users', auth.currentUser.uid);
+    await updateDoc(userDocRef, {
+      mustChangePassword: false,
+      updatedAt: new Date().toISOString(),
+    });
   },
 
   /**
@@ -106,10 +122,13 @@ export const authService = {
         email: data.email || email,
         phone: data.phone || data.phoneNumber || '',
         phoneNumber: data.phone || data.phoneNumber || '',
+        designation: data.designation || '',
         roleId: data.roleId || `role_${detectedRole.toLowerCase()}`,
         role: detectedRole,
         active: true,
         status: data.status || 'ACTIVE',
+        mustChangePassword: Boolean(data.mustChangePassword),
+        isSuperAdmin: Boolean(data.isSuperAdmin),
         allowedLocationIds: data.allowedLocationIds || [],
         lastLoginAt: new Date().toISOString(),
         createdAt: data.createdAt || new Date().toISOString(),

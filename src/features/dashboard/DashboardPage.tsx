@@ -42,6 +42,7 @@ import { LeadFormModal } from '@/features/crm/components/LeadFormModal';
 import { QuotationFormModal } from '@/features/quotations/components/QuotationFormModal';
 import { LeadImportModal } from '@/features/crm/components/LeadImportModal';
 import { ExplainInsightModal, InsightDetail } from '@/components/layout/ExplainInsightModal';
+import { getCanonicalCustomerName } from '@/features/crm/utils/leadUtils';
 import type { 
   Lead, 
   FollowUp, 
@@ -2006,7 +2007,7 @@ export const DashboardPage: React.FC = () => {
                       <div key={lead.id} className="p-3 bg-slate-50 hover:bg-white rounded-xl border border-slate-200 transition-all space-y-2">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-900 text-sm">{lead.contactPerson || lead.name}</span>
+                            <span className="font-bold text-slate-900 text-sm">{getCanonicalCustomerName(lead)}</span>
                             <span className="font-mono text-[11px] text-amber-600 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                               {lead.leadNumber}
                             </span>

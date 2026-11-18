@@ -123,7 +123,18 @@ export const SiteSurveyChecklistModal: React.FC<SiteSurveyChecklistModalProps> =
       setLatitude(existing?.latitude ? String(existing.latitude) : (lead.surveyDetails?.siteLatitude ? String(lead.surveyDetails.siteLatitude) : ''));
       setLongitude(existing?.longitude ? String(existing.longitude) : (lead.surveyDetails?.siteLongitude ? String(lead.surveyDetails.siteLongitude) : ''));
       setSurveyorName(existing?.surveyorName || lead.technicalEngineerName || currentUser.name || '');
-      setCustomerName(existing?.customerName || pdfData?.consumerName || salesForm?.customerName || lead.contactPerson || lead.name || '');
+      const primaryCustomerName =
+        lead.customerDisplayName ||
+        (lead.nameSource === 'EB_BILL' && lead.ebConsumerName ? lead.ebConsumerName : null) ||
+        pdfData?.consumerName ||
+        lead.ebConsumerName ||
+        existing?.customerName ||
+        salesForm?.customerName ||
+        lead.contactPerson ||
+        lead.name ||
+        '';
+
+      setCustomerName(primaryCustomerName);
       setContactNumber(existing?.contactNumber || salesForm?.customerContactNumber || lead.phone || '');
       setAddress(existing?.address || pdfData?.serviceAddress || salesForm?.billingAddress || lead.address || '');
       setBillingAddress(existing?.billingAddress || pdfData?.serviceAddress || salesForm?.billingAddress || lead.address || '');
@@ -134,7 +145,7 @@ export const SiteSurveyChecklistModal: React.FC<SiteSurveyChecklistModalProps> =
       setExistingEbPhase(existing?.existingEbPhase || (pdfData?.phase ? `${pdfData.phase} Phase` : (salesForm?.ebSanctionedLoadAndPhase?.includes('3') ? '3 Phase' : 'Single Phase')));
       setTariffCode(existing?.tariffCode || pdfData?.tariffCode || salesForm?.tariffCode || 'LA1A/ Domestic');
       setCircle(existing?.circle || pdfData?.circle || '');
-      setExistingEbName(existing?.existingEbName || pdfData?.consumerName || salesForm?.tnebConsumerName || lead.contactPerson || '');
+      setExistingEbName(pdfData?.consumerName || lead.ebConsumerName || existing?.existingEbName || salesForm?.tnebConsumerName || primaryCustomerName);
 
       setAverageMonthlyConsumption(existing?.averageMonthlyConsumption || (pdfData?.averageMonthlyConsumption ? String(pdfData.averageMonthlyConsumption) : ''));
       setTotalUnitsConsumed(existing?.totalUnitsConsumed || (pdfData?.totalUnitsConsumed ? String(pdfData.totalUnitsConsumed) : ''));

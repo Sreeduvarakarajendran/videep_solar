@@ -43,7 +43,9 @@ node_modules
 node_modules.nosync
 *.nosync
 .expo
-.expo-home/
+.expo-home
+.firebase
+/
 jspm_packages/
 
 # TypeScript cache
@@ -100,3 +102,5 @@ node_modules.nosync
 *.nosync
 .expo
 .expo-home
+.firebase
+

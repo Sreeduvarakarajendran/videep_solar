@@ -30,6 +30,7 @@ const testScripts = [
   'scripts/test-pdf-upload-and-extraction-workflow.ts',
   'scripts/test-inventory-sync-and-reversal-engine.ts',
   'scripts/test-firebase-shared-backend-integration.ts',
+  'scripts/test-eb-consumer-name-workflow.ts',
 ];
 
 console.log('========================================================================');
@@ -40,6 +41,8 @@ console.log('===================================================================
 let passed = 0;
 let failed = 0;
 const results: { file: string; success: boolean; durationMs: number }[] = [];
+const tsxBin = resolve('./node_modules/.bin/tsx');
+
 for (let i = 0; i < testScripts.length; i++) {
   const scriptPath = testScripts[i];
   const startTime = Date.now();
@@ -79,3 +82,4 @@ if (failed > 0) {
   console.log('🎉 ALL SUITES PASSED WITH 100% SUCCESS!');
   process.exit(0);
 }
+

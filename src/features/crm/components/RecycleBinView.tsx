@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Lead } from '@/types';
 import { crmService } from '@/services/crmService';
+import { getCanonicalCustomerName } from '../utils/leadUtils';
 
 interface RecycleBinViewProps {
   organizationId: string;
@@ -59,7 +60,7 @@ export const RecycleBinView: React.FC<RecycleBinViewProps> = ({
     setMessage(null);
     try {
       const restored = await crmService.restoreLead(lead.id, currentUser);
-      setMessage({ text: `Lead ${lead.leadNumber} (${lead.contactPerson}) restored successfully!`, type: 'success' });
+      setMessage({ text: `Lead ${lead.leadNumber} (${getCanonicalCustomerName(lead)}) restored successfully!`, type: 'success' });
       setDeletedLeads((prev) => prev.filter((l) => l.id !== lead.id));
       if (onLeadRestored) onLeadRestored(restored);
     } catch (err: any) {
@@ -191,8 +192,8 @@ export const RecycleBinView: React.FC<RecycleBinViewProps> = ({
                         {lead.leadNumber}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-foreground">{lead.contactPerson || lead.name}</div>
-                        {lead.companyName && (
+                        <div className="font-semibold text-foreground">{getCanonicalCustomerName(lead)}</div>
+                        {lead.companyName && lead.companyName !== getCanonicalCustomerName(lead) && (
                           <div className="text-[11px] text-muted-foreground flex items-center gap-1">
                             <Building2 className="h-3 w-3" />
                             <span>{lead.companyName}</span>

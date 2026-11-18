@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Lead, UserProfile } from '@/types';
 import { crmService } from '@/services/crmService';
+import { getCanonicalCustomerName } from '../utils/leadUtils';
 
 interface TechnicalTransferModalProps {
   isOpen: boolean;
@@ -181,7 +182,7 @@ export const TechnicalTransferModal: React.FC<TechnicalTransferModalProps> = ({
           <div className="p-3 bg-secondary/40 border border-border rounded-xl text-xs space-y-1.5">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Customer:</span>
-              <span className="font-semibold text-foreground">{lead.contactPerson || lead.name}</span>
+              <span className="font-semibold text-foreground">{getCanonicalCustomerName(lead)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Sales Executive (Owner):</span>

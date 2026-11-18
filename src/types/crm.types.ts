@@ -550,6 +550,14 @@ export interface Lead {
   // Customer Electricity Service Details PDF
   serviceDetailsPdf?: ElectricityServiceDetailsPdf;
 
+  // Primary Customer Name & Verified EB Bill Identity
+  ebConsumerName?: string;
+  ebServiceNumber?: string;
+  customerDisplayName?: string;
+  ebBillDocumentReference?: string;
+  nameSource?: 'EB_BILL' | 'MANUAL';
+  nameVerified?: boolean;
+
   // Embedded Solar Feasibility & DISCOM Configs
   discomDetails?: DiscomSiteDetails;
   technicalConfig?: Partial<SolarTechnicalConfig>;
@@ -624,6 +632,12 @@ export interface Customer {
   assignedEmployeeName?: string;
   notes?: string;
   leadId?: string;
+  ebConsumerName?: string;
+  ebServiceNumber?: string;
+  customerDisplayName?: string;
+  ebBillDocumentReference?: string;
+  nameSource?: 'EB_BILL' | 'MANUAL';
+  nameVerified?: boolean;
   status: 'ACTIVE' | 'INACTIVE';
   createdAt: string;
   updatedAt: string;

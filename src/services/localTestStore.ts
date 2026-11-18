@@ -737,19 +737,37 @@ class LocalTestStore {
   // ---------------------------------------------------------------------------
   // CRM METHODS
   // ---------------------------------------------------------------------------
+  private normalizeLeadData(l: Lead): Lead {
+    const isManual = l.nameSource === 'MANUAL';
+    const verifiedEbName = l.ebConsumerName?.trim() || l.serviceDetailsPdf?.extractedData?.consumerName?.trim();
+    const resolvedName = isManual
+      ? (l.customerDisplayName?.trim() || l.contactPerson?.trim() || l.name?.trim() || '')
+      : (verifiedEbName || l.customerDisplayName?.trim() || l.contactPerson?.trim() || l.name?.trim() || '');
+
+    return {
+      ...l,
+      contactPerson: isManual ? (l.contactPerson || resolvedName) : (verifiedEbName || l.contactPerson || resolvedName),
+      name: resolvedName || l.name || l.contactPerson,
+      customerDisplayName: resolvedName,
+      ebConsumerName: verifiedEbName || l.ebConsumerName,
+    };
+  }
+
   public getLeads(includeDeleted: boolean = false): Lead[] {
+    const all = (this.db?.leads || []).map(l => this.normalizeLeadData(l));
     if (includeDeleted) {
-      return [...(this.db?.leads || [])];
+      return [...all];
     }
-    return (this.db?.leads || []).filter(l => !l.isDeleted);
+    return all.filter(l => !l.isDeleted);
   }
 
   public getDeletedLeads(): Lead[] {
-    return (this.db?.leads || []).filter(l => Boolean(l.isDeleted));
+    return (this.db?.leads || []).map(l => this.normalizeLeadData(l)).filter(l => Boolean(l.isDeleted));
   }
 
   public getLead(id: string): Lead | null {
-    return this.db?.leads.find(l => l.id === id) || null;
+    const lead = this.db?.leads.find(l => l.id === id) || null;
+    return lead ? this.normalizeLeadData(lead) : null;
   }
 
   public createLead(input: any): Lead {
@@ -758,6 +776,13 @@ class LocalTestStore {
       ...input,
       id,
       leadNumber: `LD-2026-${String((this.db?.leads.length || 0) + 1).padStart(3, '0')}`,
+      customerDisplayName: input.customerDisplayName || input.ebConsumerName || input.contactPerson,
+      name: input.customerDisplayName || input.ebConsumerName || input.contactPerson,
+      ebConsumerName: input.ebConsumerName,
+      ebServiceNumber: input.ebServiceNumber,
+      ebBillDocumentReference: input.ebBillDocumentReference,
+      nameSource: input.nameSource || (input.ebConsumerName ? 'EB_BILL' : 'MANUAL'),
+      nameVerified: input.nameVerified !== undefined ? input.nameVerified : !!input.ebConsumerName,
       salesOrderFormStatus: input.salesOrderFormStatus || 'NOT_STARTED',
       siteSurveyFormStatus: input.siteSurveyFormStatus || 'NOT_STARTED',
       createdAt: new Date().toISOString(),
@@ -772,11 +797,48 @@ class LocalTestStore {
     if (!this.db) throw new Error('Database not initialized');
     const idx = this.db.leads.findIndex(l => l.id === id);
     if (idx === -1) throw new Error(`Lead ${id} not found`);
-    this.db.leads[idx] = {
-      ...this.db.leads[idx],
+    const prev = this.db.leads[idx];
+    const updatedLead: Lead = {
+      ...prev,
       ...updates,
       updatedAt: new Date().toISOString(),
     };
+    this.db.leads[idx] = updatedLead;
+
+    // Synchronize linked customer if customerId exists
+    if (updatedLead.customerId && (updates.contactPerson || updates.customerDisplayName)) {
+      const custIdx = this.db.customers?.findIndex(c => c.id === updatedLead.customerId);
+      if (custIdx !== -1 && this.db.customers && this.db.customers[custIdx]) {
+        this.db.customers[custIdx] = {
+          ...this.db.customers[custIdx],
+          name: updates.customerDisplayName || updates.contactPerson || this.db.customers[custIdx].name,
+          contactPerson: updates.contactPerson || this.db.customers[custIdx].contactPerson,
+          customerDisplayName: updates.customerDisplayName || updates.contactPerson || this.db.customers[custIdx].customerDisplayName,
+          ebConsumerName: updates.ebConsumerName || this.db.customers[custIdx].ebConsumerName,
+          ebServiceNumber: updates.ebServiceNumber || this.db.customers[custIdx].ebServiceNumber,
+          ebBillDocumentReference: updates.ebBillDocumentReference || this.db.customers[custIdx].ebBillDocumentReference,
+          nameSource: updates.nameSource || this.db.customers[custIdx].nameSource,
+          nameVerified: updates.nameVerified !== undefined ? updates.nameVerified : this.db.customers[custIdx].nameVerified,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    // Audit log if customer name changed
+    if (updates.contactPerson && prev.contactPerson && updates.contactPerson !== prev.contactPerson) {
+      this.logAudit({
+        id: `audit_name_change_${Date.now()}`,
+        organizationId: updatedLead.organizationId,
+        userId: 'system',
+        userName: 'System / User',
+        module: 'CRM',
+        action: 'CUSTOMER_NAME_UPDATE',
+        recordId: id,
+        timestamp: new Date().toISOString(),
+        details: `Customer name updated from "${prev.contactPerson}" to "${updates.contactPerson}" (Source: ${updates.nameSource || 'MANUAL'})`,
+      });
+    }
+
     this.persist();
     return this.db.leads[idx];
   }
@@ -1769,12 +1831,15 @@ class LocalTestStore {
   }
 
   public createInvoice(input: any, _user?: { uid: string; name: string; role?: string }): Invoice {
+    const so = input.salesOrderId ? this.getSalesOrder(input.salesOrderId) : null;
     const newInv: Invoice = {
       ...input,
+      customerName: input.customerName || so?.customerName,
+      consigneeName: input.consigneeName || input.customerName || so?.customerName,
       id: `inv_${Date.now()}`,
       invoiceNumber: `INV-2026-${String((this.db?.invoices.length || 0) + 1).padStart(4, '0')}`,
       paidAmount: 0,
-      outstandingAmount: input.grandTotal || 0,
+      outstandingAmount: input.grandTotal || input.total || 0,
       paymentStatus: 'UNPAID',
       status: 'UNPAID',
       createdAt: new Date().toISOString(),
@@ -2053,6 +2118,40 @@ class LocalTestStore {
 
   public getCustomers(): Customer[] {
     return [...(this.db?.customers || [])];
+  }
+
+  public getCustomer(id: string): Customer | null {
+    return this.db?.customers?.find(c => c.id === id) || null;
+  }
+
+  public createCustomer(data: Omit<Customer, 'id' | 'customerNumber' | 'createdAt' | 'updatedAt'> & { customerNumber?: string }): Customer {
+    if (!this.db) throw new Error('Database not initialized');
+    if (!this.db.customers) this.db.customers = [];
+    const now = new Date().toISOString();
+    const customer: Customer = {
+      ...data,
+      id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      customerNumber: data.customerNumber || `CUST-2026-${String((this.db.customers.length || 0) + 1).padStart(3, '0')}`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.db.customers.unshift(customer);
+    this.persist();
+    return customer;
+  }
+
+  public updateCustomer(id: string, updates: Partial<Customer>): Customer {
+    if (!this.db) throw new Error('Database not initialized');
+    if (!this.db.customers) this.db.customers = [];
+    const idx = this.db.customers.findIndex(c => c.id === id);
+    if (idx === -1) throw new Error(`Customer ${id} not found`);
+    this.db.customers[idx] = {
+      ...this.db.customers[idx],
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+    this.persist();
+    return this.db.customers[idx];
   }
 
   public getOpportunities(): Opportunity[] {

@@ -406,6 +406,14 @@ export interface Lead {
   surveyDetails?: SiteSurveyDetails;
   activities?: any[];
 
+  // Primary Customer Name & Verified EB Bill Identity
+  ebConsumerName?: string;
+  ebServiceNumber?: string;
+  customerDisplayName?: string;
+  ebBillDocumentReference?: string;
+  nameSource?: 'EB_BILL' | 'MANUAL';
+  nameVerified?: boolean;
+
   // Recycle Bin & Soft Deletion
   isDeleted?: boolean;
   deletedAt?: string;
@@ -425,4 +433,34 @@ export interface Lead {
   updatedAt: string;
   createdBy: string;
   createdByName?: string;
+}
+
+export interface Customer {
+  id: string;
+  organizationId: string;
+  customerNumber: string;
+  name: string;
+  companyName?: string;
+  contactPerson?: string;
+  phone: string;
+  altPhone?: string;
+  email?: string;
+  billingAddress?: any;
+  shippingAddress?: any;
+  gstin?: string;
+  pan?: string;
+  assignedEmployeeId?: string;
+  assignedEmployeeName?: string;
+  notes?: string;
+  leadId?: string;
+  ebConsumerName?: string;
+  ebServiceNumber?: string;
+  customerDisplayName?: string;
+  ebBillDocumentReference?: string;
+  nameSource?: 'EB_BILL' | 'MANUAL';
+  nameVerified?: boolean;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
 }

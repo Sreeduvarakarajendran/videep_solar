@@ -12,6 +12,7 @@ import {
 import { Lead, FollowUp, UserProfile } from '@/types';
 import { exportToCSV } from '@/lib/exportUtils';
 import { exportCRMExcelFile } from '../utils/crmExcelExport';
+import { getCanonicalCustomerName } from '../utils/leadUtils';
 
 export interface CRMReportExportModalProps {
   isOpen: boolean;
@@ -819,7 +820,7 @@ export const CRMReportExportModal: React.FC<CRMReportExportModalProps> = ({
                           {lead.leadNumber}
                         </td>
                         <td className="py-2 px-3 font-semibold text-slate-800">
-                          {lead.contactPerson || lead.name}
+                          {getCanonicalCustomerName(lead)}
                         </td>
                         <td className="py-2 px-3 text-slate-600">
                           {lead.phone}

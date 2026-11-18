@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Lead, Quotation } from '@/types';
+import { getCanonicalCustomerName } from '../utils/leadUtils';
 
 export type PipelineStageKey =
   | 'SALES_ASSIGNMENT'
@@ -202,7 +203,7 @@ export const SalesPipelineBoard: React.FC<SalesPipelineBoardProps> = ({
                           )}
                         </div>
                         <div className="font-bold text-xs text-slate-900 truncate">
-                          {lead.contactPerson || lead.name}
+                          {getCanonicalCustomerName(lead)}
                         </div>
                         <div className="text-[10px] text-slate-500 flex items-center gap-1 truncate">
                           <Zap className="h-3 w-3 text-amber-500 shrink-0" />

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CRMDashboardStats, Lead, FollowUp, UserProfile, LeadStatus } from '@/types';
 import { formatCurrencyINR } from '@/lib/utils';
+import { getCanonicalCustomerName } from '../utils/leadUtils';
 
 interface CRMDashboardViewProps {
   stats: CRMDashboardStats | null;
@@ -330,8 +331,8 @@ export const CRMDashboardView: React.FC<CRMDashboardViewProps> = ({
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 truncate">
-                    <span className="font-bold text-xs text-slate-900">{lead.contactPerson}</span>
-                    {lead.companyName && (
+                    <span className="font-bold text-xs text-slate-900">{getCanonicalCustomerName(lead)}</span>
+                    {lead.companyName && lead.companyName !== getCanonicalCustomerName(lead) && (
                       <span className="text-[11px] text-slate-500 truncate">({lead.companyName})</span>
                     )}
                   </div>

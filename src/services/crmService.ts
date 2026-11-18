@@ -162,6 +162,12 @@ export interface CreateLeadInput {
   technicalConfig?: Lead['technicalConfig'];
   surveyDetails?: Lead['surveyDetails'];
   regulatoryConfig?: Lead['regulatoryConfig'];
+  ebConsumerName?: string;
+  ebServiceNumber?: string;
+  customerDisplayName?: string;
+  ebBillDocumentReference?: string;
+  nameSource?: 'EB_BILL' | 'MANUAL';
+  nameVerified?: boolean;
 }
 
 export interface ExternalLeadPayload {
@@ -383,6 +389,13 @@ export const crmService = {
       leadNumber,
       companyName: input.companyName || '',
       contactPerson: input.contactPerson,
+      name: input.customerDisplayName || input.ebConsumerName || input.contactPerson,
+      customerDisplayName: input.customerDisplayName || input.ebConsumerName || input.contactPerson,
+      ebConsumerName: input.ebConsumerName,
+      ebServiceNumber: input.ebServiceNumber,
+      ebBillDocumentReference: input.ebBillDocumentReference,
+      nameSource: input.nameSource || (input.ebConsumerName ? 'EB_BILL' : 'MANUAL'),
+      nameVerified: input.nameVerified !== undefined ? input.nameVerified : !!input.ebConsumerName,
       phone: input.phone,
       altPhone: input.altPhone || '',
       email: input.email || '',
@@ -540,13 +553,21 @@ export const crmService = {
 
     let leads = snap.docs.map(d => {
       const data = d.data() as Lead;
+      const isManual = data.nameSource === 'MANUAL';
+      const verifiedEbName = data.ebConsumerName?.trim() || data.serviceDetailsPdf?.extractedData?.consumerName?.trim();
+      const resolvedName = isManual
+        ? (data.customerDisplayName?.trim() || data.contactPerson?.trim() || data.name?.trim() || '')
+        : (verifiedEbName || data.customerDisplayName?.trim() || data.contactPerson?.trim() || data.name?.trim() || '');
+
       return {
         ...data,
         id: d.id,
         leadNumber: sanitizeLeadNumber(data.leadNumber || d.id),
         companyName: sanitizeText(data.companyName),
-        contactPerson: sanitizeText(data.contactPerson),
-        name: sanitizeText(data.name),
+        contactPerson: sanitizeText(isManual ? (data.contactPerson || resolvedName) : (verifiedEbName || data.contactPerson || resolvedName)),
+        name: sanitizeText(resolvedName || data.name || data.contactPerson),
+        customerDisplayName: sanitizeText(resolvedName),
+        ebConsumerName: sanitizeText(verifiedEbName || data.ebConsumerName),
         remarks: sanitizeText(data.remarks),
       } as Lead;
     });
@@ -581,13 +602,21 @@ export const crmService = {
     const snap = await getDoc(docRef);
     if (!snap.exists()) return null;
     const data = snap.data() as Lead;
+    const isManual = data.nameSource === 'MANUAL';
+    const verifiedEbName = data.ebConsumerName?.trim() || data.serviceDetailsPdf?.extractedData?.consumerName?.trim();
+    const resolvedName = isManual
+      ? (data.customerDisplayName?.trim() || data.contactPerson?.trim() || data.name?.trim() || '')
+      : (verifiedEbName || data.customerDisplayName?.trim() || data.contactPerson?.trim() || data.name?.trim() || '');
+
     return {
       ...data,
       id: snap.id,
       leadNumber: sanitizeLeadNumber(data.leadNumber || snap.id),
       companyName: sanitizeText(data.companyName),
-      contactPerson: sanitizeText(data.contactPerson),
-      name: sanitizeText(data.name),
+      contactPerson: sanitizeText(isManual ? (data.contactPerson || resolvedName) : (verifiedEbName || data.contactPerson || resolvedName)),
+      name: sanitizeText(resolvedName || data.name || data.contactPerson),
+      customerDisplayName: sanitizeText(resolvedName),
+      ebConsumerName: sanitizeText(verifiedEbName || data.ebConsumerName),
       remarks: sanitizeText(data.remarks),
     } as Lead;
   },
@@ -611,13 +640,21 @@ export const crmService = {
       (snap) => {
         let list = snap.docs.map((d) => {
           const data = d.data() as Lead;
+          const isManual = data.nameSource === 'MANUAL';
+          const verifiedEbName = data.ebConsumerName?.trim() || data.serviceDetailsPdf?.extractedData?.consumerName?.trim();
+          const resolvedName = isManual
+            ? (data.customerDisplayName?.trim() || data.contactPerson?.trim() || data.name?.trim() || '')
+            : (verifiedEbName || data.customerDisplayName?.trim() || data.contactPerson?.trim() || data.name?.trim() || '');
+
           return {
             ...data,
             id: d.id,
             leadNumber: sanitizeLeadNumber(data.leadNumber || d.id),
             companyName: sanitizeText(data.companyName),
-            contactPerson: sanitizeText(data.contactPerson),
-            name: sanitizeText(data.name),
+            contactPerson: sanitizeText(isManual ? (data.contactPerson || resolvedName) : (verifiedEbName || data.contactPerson || resolvedName)),
+            name: sanitizeText(resolvedName || data.name || data.contactPerson),
+            customerDisplayName: sanitizeText(resolvedName),
+            ebConsumerName: sanitizeText(verifiedEbName || data.ebConsumerName),
             remarks: sanitizeText(data.remarks),
           } as Lead;
         });
@@ -685,10 +722,59 @@ export const crmService = {
     const docRef = doc(db, 'leads', leadId);
     const now = new Date().toISOString();
 
+    let existingLead: Lead | null = null;
+    try {
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        existingLead = snap.data() as Lead;
+      }
+    } catch {
+      // Non-blocking
+    }
+
     await updateDoc(docRef, sanitizeData({
       ...updates,
       updatedAt: now,
     }));
+
+    // If customer name was changed, record audit log
+    if (existingLead && updates.contactPerson && existingLead.contactPerson !== updates.contactPerson) {
+      try {
+        await auditService.logAction({
+          organizationId: updates.organizationId || existingLead.organizationId,
+          userId: user.uid,
+          userName: user.name,
+          action: 'CUSTOMER_NAME_UPDATE',
+          module: 'CRM',
+          recordId: leadId,
+          recordNumber: existingLead.leadNumber,
+          details: `Customer name updated from "${existingLead.contactPerson}" to "${updates.contactPerson}" (Source: ${updates.nameSource || 'MANUAL'})`,
+          previousData: { contactPerson: existingLead.contactPerson, nameSource: existingLead.nameSource },
+          newData: { contactPerson: updates.contactPerson, nameSource: updates.nameSource || 'MANUAL' },
+        });
+      } catch {
+        // Non-blocking
+      }
+    }
+
+    // Synchronize linked customer record if customerId exists
+    const customerId = updates.customerId || existingLead?.customerId;
+    if (customerId && (updates.contactPerson || updates.customerDisplayName)) {
+      try {
+        await this.updateCustomer(customerId, {
+          name: updates.customerDisplayName || updates.contactPerson,
+          contactPerson: updates.contactPerson,
+          customerDisplayName: updates.customerDisplayName || updates.contactPerson,
+          ebConsumerName: updates.ebConsumerName,
+          ebServiceNumber: updates.ebServiceNumber,
+          ebBillDocumentReference: updates.ebBillDocumentReference,
+          nameSource: updates.nameSource,
+          nameVerified: updates.nameVerified,
+        });
+      } catch {
+        // Non-blocking
+      }
+    }
 
     // If remarks or important fields were modified, log an activity
     if (updates.remarks) {
@@ -1939,9 +2025,9 @@ export const crmService = {
         id: customerId,
         organizationId: lead.organizationId,
         customerNumber,
-        name: lead.contactPerson,
+        name: lead.customerDisplayName || lead.ebConsumerName || lead.contactPerson,
         companyName: lead.companyName || '',
-        contactPerson: lead.contactPerson,
+        contactPerson: lead.customerDisplayName || lead.ebConsumerName || lead.contactPerson,
         phone: lead.phone,
         altPhone: lead.altPhone || '',
         email: lead.email || '',
@@ -1963,13 +2049,23 @@ export const crmService = {
         assignedEmployeeName: lead.assignedToName || user.name,
         notes: `Customer onboarded from Won Lead #${lead.leadNumber}. Requirement: ${lead.requirement}`,
         leadId: lead.id,
+        ebConsumerName: lead.ebConsumerName,
+        ebServiceNumber: lead.ebServiceNumber,
+        customerDisplayName: lead.customerDisplayName || lead.ebConsumerName || lead.contactPerson,
+        ebBillDocumentReference: lead.ebBillDocumentReference,
+        nameSource: lead.nameSource || (lead.ebConsumerName ? 'EB_BILL' : 'MANUAL'),
+        nameVerified: lead.nameVerified !== undefined ? lead.nameVerified : !!lead.ebConsumerName,
         status: 'ACTIVE',
         createdAt: now,
         updatedAt: now,
         createdBy: user.uid,
       };
 
-      await setDoc(custRef, sanitizeData(customer));
+      if (localTestStore.isTestModeActive()) {
+        localTestStore.createCustomer(customer);
+      } else {
+        await setDoc(custRef, sanitizeData(customer));
+      }
     }
 
     // 2. Create Opportunity
@@ -1999,6 +2095,10 @@ export const crmService = {
       updatedAt: now,
       createdBy: user.uid,
     };
+
+    if (localTestStore.isTestModeActive()) {
+      return { customer, opportunity };
+    }
 
     await setDoc(oppRef, sanitizeData(opportunity));
 
@@ -2348,6 +2448,9 @@ export const crmService = {
    * Fetch single customer by ID
    */
   async getCustomerById(customerId: string): Promise<Customer | null> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.getCustomer(customerId);
+    }
     const docRef = doc(db, 'customers', customerId);
     const snap = await getDoc(docRef);
     if (!snap.exists()) return null;
@@ -2361,6 +2464,12 @@ export const crmService = {
     data: Omit<Customer, 'id' | 'customerNumber' | 'createdAt' | 'updatedAt'>,
     user: { uid: string; name: string }
   ): Promise<Customer> {
+    if (localTestStore.isTestModeActive()) {
+      return localTestStore.createCustomer({
+        ...data,
+        createdBy: user.uid,
+      });
+    }
     const custRef = doc(collection(db, 'customers'));
     const customerNumber = await this.generateDocumentNumber(data.organizationId, 'CUST');
     const now = new Date().toISOString();
@@ -2382,6 +2491,10 @@ export const crmService = {
    * Update customer profile
    */
   async updateCustomer(customerId: string, updates: Partial<Customer>): Promise<void> {
+    if (localTestStore.isTestModeActive()) {
+      localTestStore.updateCustomer(customerId, updates);
+      return;
+    }
     const docRef = doc(db, 'customers', customerId);
     await updateDoc(docRef, sanitizeData({
       ...updates,

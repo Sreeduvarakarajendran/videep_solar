@@ -93,10 +93,20 @@ export const SalesOrderFormModal: React.FC<SalesOrderFormModalProps> = ({
       const existing = lead.salesOrderForm;
       const pdfData = lead.serviceDetailsPdf?.extractedData;
 
-      setCustomerName(existing?.customerName || pdfData?.consumerName || lead.contactPerson || lead.name || '');
+      const primaryCustomerName =
+        lead.customerDisplayName ||
+        (lead.nameSource === 'EB_BILL' && lead.ebConsumerName ? lead.ebConsumerName : null) ||
+        pdfData?.consumerName ||
+        lead.ebConsumerName ||
+        existing?.customerName ||
+        lead.contactPerson ||
+        lead.name ||
+        '';
+
+      setCustomerName(primaryCustomerName);
       setCustomerContactNumber(existing?.customerContactNumber || lead.phone || '');
       setBillingAddress(existing?.billingAddress || pdfData?.serviceAddress || lead.address || '');
-      setTnebConsumerName(existing?.tnebConsumerName || pdfData?.consumerName || lead.contactPerson || '');
+      setTnebConsumerName(pdfData?.consumerName || lead.ebConsumerName || existing?.tnebConsumerName || primaryCustomerName);
       setTnebConsumerNumber(existing?.tnebConsumerNumber || pdfData?.consumerNumber || lead.discomDetails?.discomConsumerNumber || '');
       setTnebRegisteredMobileNumber(existing?.tnebRegisteredMobileNumber || lead.phone || '');
       setEbSanctionedLoadAndPhase(

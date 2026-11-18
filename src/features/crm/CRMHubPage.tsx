@@ -63,6 +63,7 @@ import { QuotationFormModal } from '@/features/quotations/components/QuotationFo
 import { CRMReportExportModal, matchesLeadLocation } from './components/CRMReportExportModal';
 import { GlobalLocationDropdown } from './components/GlobalLocationDropdown';
 import { CountingNumber } from '@/components/ui/counting-number';
+import { getCanonicalCustomerName } from './utils/leadUtils';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -484,8 +485,10 @@ export const CRMHubPage: React.FC = () => {
     if (debouncedSearchTerm.trim()) {
       const q = debouncedSearchTerm.toLowerCase();
       result = result.filter(l => 
+        getCanonicalCustomerName(l).toLowerCase().includes(q) ||
         (l.contactPerson || '').toLowerCase().includes(q) ||
         (l.name || '').toLowerCase().includes(q) ||
+        (l.ebConsumerName || '').toLowerCase().includes(q) ||
         (l.companyName || '').toLowerCase().includes(q) ||
         (l.leadNumber || '').toLowerCase().includes(q) ||
         (l.phone || '').includes(q) ||
@@ -1520,9 +1523,9 @@ export const CRMHubPage: React.FC = () => {
                           {/* Col 2: Customer / Company + Phone */}
                           <td className="py-3 px-3.5 align-top">
                             <div className="font-bold text-slate-900 group-hover:text-amber-600 transition-colors">
-                              {lead.contactPerson || lead.name}
+                              {getCanonicalCustomerName(lead)}
                             </div>
-                            {lead.companyName && (
+                            {lead.companyName && lead.companyName !== getCanonicalCustomerName(lead) && (
                               <div className="text-[11px] text-slate-500 font-normal">
                                 {lead.companyName}
                               </div>

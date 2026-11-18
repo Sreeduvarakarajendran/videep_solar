@@ -2,6 +2,7 @@ import {
   signInWithEmailAndPassword, 
   signOut, 
   sendPasswordResetEmail,
+  updatePassword,
   confirmPasswordReset as fbConfirmPasswordReset
 } from 'firebase/auth';
 import { 
@@ -15,6 +16,7 @@ import {
   getDocs
 } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
+import { resolveLoginIdentifier } from '@/lib/authUtils';
 import { localTestStore } from './localTestStore';
 import { 
   UserProfile, 
@@ -27,12 +29,26 @@ import {
 
 export const authService = {
   /**
-   * Sign in with Email and Password
+   * Sign in with Login Identifier (Phone Number or Email) and Password
    */
-  async login(email: string, pass: string) {
-    // Authentication is always performed by Firebase Auth (never bypassed locally).
-    const userCredential = await signInWithEmailAndPassword(auth, email.trim(), pass);
+  async login(identifier: string, pass: string) {
+    // Resolve phone number or email to internal Firebase Auth email identity
+    const resolvedEmail = resolveLoginIdentifier(identifier);
+    const userCredential = await signInWithEmailAndPassword(auth, resolvedEmail, pass);
     return userCredential.user;
+  },
+
+  /**
+   * Change current user password and clear mustChangePassword flag
+   */
+  async changePassword(newPassword: string) {
+    if (!auth.currentUser) throw new Error('No authenticated user session found.');
+    await updatePassword(auth.currentUser, newPassword);
+    const userDocRef = doc(db, 'users', auth.currentUser.uid);
+    await updateDoc(userDocRef, {
+      mustChangePassword: false,
+      updatedAt: new Date().toISOString(),
+    });
   },
 
   /**
@@ -77,10 +93,13 @@ export const authService = {
       email: data.email,
       phone: data.phone || data.phoneNumber || '',
       phoneNumber: data.phone || data.phoneNumber || '',
+      designation: data.designation || '',
       roleId: data.roleId || `role_${(data.role || 'SALES').toLowerCase()}`,
       role: (data.role || 'SALES') as SystemRole,
       active: data.active !== undefined ? Boolean(data.active) : true,
       status: data.status || 'ACTIVE',
+      mustChangePassword: Boolean(data.mustChangePassword),
+      isSuperAdmin: Boolean(data.isSuperAdmin),
       allowedLocationIds: data.allowedLocationIds || [],
       lastLoginAt: data.lastLoginAt,
       createdAt: data.createdAt,

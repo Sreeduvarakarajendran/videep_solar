@@ -32,7 +32,7 @@ import {
 import { crmService, CreateLeadInput } from '@/services/crmService';
 import { pincodeService } from '@/services/pincodeService';
 import {
-  validateElectricityPdfFile,
+  validateElectricityDocumentFile,
   extractElectricityServiceDetailsFromPdf,
 } from '@/services/electricityPdfExtractionService';
 
@@ -120,8 +120,17 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
   const [servicePdf, setServicePdf] = useState<ElectricityServiceDetailsPdf | undefined>(undefined);
   const [isExtractingPdf, setIsExtractingPdf] = useState(false);
   const [pdfExtractError, setPdfExtractError] = useState<string | null>(null);
+  const [pdfExtractWarning, setPdfExtractWarning] = useState<string | null>(null);
   const [manualAvgUnits, setManualAvgUnits] = useState('');
   const [manualEligibility, setManualEligibility] = useState('');
+
+  // Primary Customer Identity & Verified EB Bill Tracking
+  const [ebConsumerName, setEbConsumerName] = useState('');
+  const [ebServiceNumber, setEbServiceNumber] = useState('');
+  const [customerDisplayName, setCustomerDisplayName] = useState('');
+  const [ebBillDocumentReference, setEbBillDocumentReference] = useState('');
+  const [nameSource, setNameSource] = useState<'EB_BILL' | 'MANUAL'>('MANUAL');
+  const [nameVerified, setNameVerified] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -204,6 +213,12 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setInverterSpec(initialData.salesOrderForm?.inverterMakeAndCapacity || '');
       setStructureSpec(initialData.salesOrderForm?.structureRoofTop || '');
       setServicePdf(initialData.serviceDetailsPdf);
+      setEbConsumerName(initialData.ebConsumerName || '');
+      setEbServiceNumber(initialData.ebServiceNumber || '');
+      setCustomerDisplayName(initialData.customerDisplayName || initialData.contactPerson || '');
+      setEbBillDocumentReference(initialData.ebBillDocumentReference || '');
+      setNameSource(initialData.nameSource || (initialData.ebConsumerName ? 'EB_BILL' : 'MANUAL'));
+      setNameVerified(initialData.nameVerified !== undefined ? initialData.nameVerified : !!initialData.ebConsumerName);
       setManualAvgUnits(
         initialData.serviceDetailsPdf?.extractedData?.averageMonthlyConsumption
           ? String(initialData.serviceDetailsPdf.extractedData.averageMonthlyConsumption)
@@ -214,6 +229,12 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       // Reset form (default unassigned so new leads enter Telecalling Queue unless explicitly assigned)
       setCompanyName('');
       setContactPerson('');
+      setEbConsumerName('');
+      setEbServiceNumber('');
+      setCustomerDisplayName('');
+      setEbBillDocumentReference('');
+      setNameSource('MANUAL');
+      setNameVerified(false);
       setPhone('');
       setAltPhone('');
       setEmail('');
@@ -243,6 +264,7 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
       setManualAvgUnits('');
       setManualEligibility('');
       setPdfExtractError(null);
+      setPdfExtractWarning(null);
       setShowOptionalSpecs(false);
     }
     setErrorMsg(null);
@@ -255,10 +277,11 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
     if (!file) return;
     e.target.value = '';
     setPdfExtractError(null);
+    setPdfExtractWarning(null);
 
-    const validation = validateElectricityPdfFile(file);
+    const validation = validateElectricityDocumentFile(file);
     if (!validation.valid) {
-      setPdfExtractError(validation.error || 'Invalid electricity bill PDF file.');
+      setPdfExtractError(validation.error || 'Invalid electricity bill document.');
       return;
     }
 
@@ -266,7 +289,9 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
     try {
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
-      const fileUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      const isImg = validation.isImage || !file.name.toLowerCase().endsWith('.pdf');
+      const mime = isImg ? (file.type || 'image/jpeg') : 'application/pdf';
+      const fileUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
       const draftLead = {
         ...(initialData || {}),
         id: initialData?.id || 'draft_new_lead',
@@ -298,20 +323,55 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
         extractedData: extraction.data,
       };
       setServicePdf(pdfRecord);
-      if (extraction.data?.consumerNumber && !discomConsumerNumber) {
-        setDiscomConsumerNumber(extraction.data.consumerNumber);
-      }
-      if (extraction.data?.sanctionedLoadKw) {
-        setSanctionedLoadKw(String(extraction.data.sanctionedLoadKw));
-      }
-      if (extraction.data?.averageMonthlyConsumption) {
-        setManualAvgUnits(String(extraction.data.averageMonthlyConsumption));
-      }
-      if (extraction.data?.solarEligibilityStatus) {
-        setManualEligibility(extraction.data.solarEligibilityStatus);
+
+      if (extraction.success && extraction.data) {
+        const ext = extraction.data;
+        if (ext.consumerName && ext.consumerName.trim()) {
+          const verifiedName = ext.consumerName.trim();
+          // Requirement 2: The Consumer Name extracted from the EB Bill must become the primary Lead Name.
+          // Example: Uploaded EB Bill Consumer Name: R. Kumar -> Automatically update: Lead Name: R. Kumar
+          // Do not retain an independently entered temporary lead name as the primary customer name after successful extraction and confirmation.
+          setContactPerson(verifiedName);
+          setCustomerDisplayName(verifiedName);
+          setEbConsumerName(verifiedName);
+          setEbBillDocumentReference(pdfRecord.id);
+          setNameSource('EB_BILL');
+          setNameVerified(true);
+
+          if (!companyName.trim() || companyName.trim() === contactPerson.trim()) {
+            setCompanyName(verifiedName);
+          }
+        } else {
+          setPdfExtractWarning('EB document was processed, but the consumer name was missing or unreadable. Existing customer name has been preserved. Please verify and confirm manually.');
+        }
+
+        if (ext.consumerNumber) {
+          setDiscomConsumerNumber(ext.consumerNumber);
+          setEbServiceNumber(ext.serviceNumber || ext.consumerNumber);
+        }
+        if (ext.serviceAddress && !address.trim()) {
+          setAddress(ext.serviceAddress);
+        }
+        if (ext.sanctionedLoadKw) {
+          setSanctionedLoadKw(String(ext.sanctionedLoadKw));
+        }
+        if (ext.averageMonthlyConsumption) {
+          setManualAvgUnits(String(ext.averageMonthlyConsumption));
+        }
+        if (ext.solarEligibilityStatus) {
+          setManualEligibility(ext.solarEligibilityStatus);
+        }
+        if (ext.discomDetails && discomName === 'DGVCL') {
+          setDiscomName('TANGEDCO');
+        }
+      } else {
+        // Requirement 4: If OCR confidence is low or the consumer name cannot be extracted:
+        // Do not automatically replace the existing lead name with incorrect or blank data.
+        // Show a warning. Allow the authorized employee to verify and correct the extracted name.
+        setPdfExtractWarning(extraction.errorMessage || 'Warning: OCR confidence is low or EB document is unreadable. Existing customer name has been preserved. Please verify and enter the name manually.');
       }
     } catch (err: any) {
-      setPdfExtractError(err?.message || 'Failed to parse electricity bill PDF.');
+      setPdfExtractError(err?.message || 'Failed to parse electricity bill.');
     } finally {
       setIsExtractingPdf(false);
     }
@@ -399,6 +459,12 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
         organizationId,
         companyName: companyName.trim() || undefined,
         contactPerson: contactPerson.trim(),
+        ebConsumerName: ebConsumerName.trim() || undefined,
+        ebServiceNumber: ebServiceNumber.trim() || discomConsumerNumber.trim() || undefined,
+        customerDisplayName: customerDisplayName.trim() || ebConsumerName.trim() || contactPerson.trim(),
+        ebBillDocumentReference: ebBillDocumentReference.trim() || finalPdf?.id || undefined,
+        nameSource: nameSource,
+        nameVerified: nameVerified,
         phone: phone.trim(),
         altPhone: altPhone.trim() || undefined,
         email: email.trim() || undefined,
@@ -496,14 +562,28 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-                  Contact Person *
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] font-semibold text-muted-foreground">
+                    Contact Person *
+                  </label>
+                  {nameSource === 'EB_BILL' && (
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                      EB Bill Verified
+                    </span>
+                  )}
+                </div>
                 <input
                   type="text"
                   required
                   value={contactPerson}
-                  onChange={(e) => setContactPerson(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setContactPerson(val);
+                    setCustomerDisplayName(val);
+                    if (nameSource === 'EB_BILL' && val.trim() !== ebConsumerName.trim()) {
+                      setNameSource('MANUAL');
+                    }
+                  }}
                   placeholder="e.g. Rajesh Patel"
                   className="w-full px-3 py-1.5 bg-background border border-input rounded-md text-xs text-foreground focus:ring-1 focus:ring-solar-500 focus:outline-none"
                 />
@@ -947,57 +1027,134 @@ export const LeadFormModal: React.FC<LeadFormModalProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                       <Zap className="h-3.5 w-3.5 text-amber-600" />
-                      <span>Electricity Bill PDF (Auto-Extract & Manual Override)</span>
+                      <span>Electricity Bill Document (PDF or Image)</span>
                     </div>
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white border border-slate-300 hover:border-amber-500 text-xs font-semibold text-slate-700 cursor-pointer">
-                      {isExtractingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 text-amber-600" />}
-                      <span>{isExtractingPdf ? 'Extracting...' : servicePdf ? 'Replace PDF' : 'Upload EB Bill PDF'}</span>
-                      <input type="file" accept="application/pdf,.pdf" onChange={handleOptionalPdfUpload} className="hidden" />
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white border border-slate-300 hover:border-amber-500 text-xs font-semibold text-slate-700 cursor-pointer shadow-2xs transition-colors">
+                      {isExtractingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600" /> : <Upload className="h-3.5 w-3.5 text-amber-600" />}
+                      <span>{isExtractingPdf ? 'Extracting...' : servicePdf ? 'Replace Document' : 'Upload EB Bill (PDF/Image)'}</span>
+                      <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*" onChange={handleOptionalPdfUpload} className="hidden" />
                     </label>
                   </div>
 
                   {pdfExtractError && (
-                    <p className="text-[11px] text-rose-600">{pdfExtractError}</p>
+                    <div className="p-2 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[11px] flex items-center gap-1.5">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{pdfExtractError}</span>
+                    </div>
+                  )}
+
+                  {pdfExtractWarning && (
+                    <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-start gap-2">
+                      <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <span className="font-semibold">Notice: </span>
+                        <span>{pdfExtractWarning}</span>
+                      </div>
+                    </div>
                   )}
 
                   {servicePdf && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
-                      <div className="flex items-center gap-1.5 text-emerald-700 font-semibold sm:col-span-3">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>{servicePdf.fileName} ({servicePdf.status})</span>
+                    <div className="space-y-3 pt-1 text-xs">
+                      {/* Document file indicator */}
+                      <div className="flex items-center justify-between p-2 rounded bg-white border border-slate-200">
+                        <div className="flex items-center gap-1.5 text-emerald-700 font-semibold">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>{servicePdf.fileName} ({(servicePdf.fileSize / 1024).toFixed(1)} KB)</span>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                          servicePdf.status === 'EXTRACTED'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}>
+                          {servicePdf.status}
+                        </span>
                       </div>
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Avg Units / Period (Editable)</label>
-                        <input
-                          type="text"
-                          value={manualAvgUnits}
-                          onChange={(e) => setManualAvgUnits(e.target.value)}
-                          placeholder="e.g. 640"
-                          className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded text-xs font-mono"
-                        />
+
+                      {/* Primary Customer Name Banner & Verification */}
+                      <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-lg space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-amber-900">
+                            Primary Lead Name (from EB Consumer Name)
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            {nameSource === 'EB_BILL' ? 'Auto-Extracted from Bill' : 'Manually Verified'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              Extracted EB Consumer Name
+                            </label>
+                            <input
+                              type="text"
+                              readOnly
+                              value={ebConsumerName || 'Not Available'}
+                              className="w-full px-2.5 py-1 bg-slate-100 border border-slate-200 rounded text-xs font-semibold text-slate-700 cursor-not-allowed"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              Customer / Lead Name (Editable Override) *
+                            </label>
+                            <input
+                              type="text"
+                              value={contactPerson}
+                              onChange={(e) => {
+                                const newName = e.target.value;
+                                setContactPerson(newName);
+                                setCustomerDisplayName(newName);
+                                if (newName.trim() !== ebConsumerName.trim()) {
+                                  setNameSource('MANUAL');
+                                }
+                              }}
+                              placeholder="Customer Name"
+                              className="w-full px-2.5 py-1 bg-white border border-amber-300 focus:border-amber-500 rounded text-xs font-bold text-slate-900"
+                            />
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-amber-800">
+                          The consumer name extracted from the EB bill is used throughout CRM Lead, Sales Order, Technical Survey, and Tax Invoice.
+                        </p>
                       </div>
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Eligibility Status (Editable)</label>
-                        <input
-                          type="text"
-                          value={manualEligibility}
-                          onChange={(e) => setManualEligibility(e.target.value)}
-                          placeholder="e.g. Eligible"
-                          className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Extracted Consumer No</label>
-                        <input
-                          type="text"
-                          value={discomConsumerNumber}
-                          onChange={(e) => setDiscomConsumerNumber(e.target.value)}
-                          className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded text-xs font-mono"
-                        />
+
+                      {/* Electrical Details */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">EB Consumer / Service No</label>
+                          <input
+                            type="text"
+                            value={discomConsumerNumber}
+                            onChange={(e) => {
+                              setDiscomConsumerNumber(e.target.value);
+                              setEbServiceNumber(e.target.value);
+                            }}
+                            className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Avg Units / Period</label>
+                          <input
+                            type="text"
+                            value={manualAvgUnits}
+                            onChange={(e) => setManualAvgUnits(e.target.value)}
+                            placeholder="e.g. 640"
+                            className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Solar Eligibility</label>
+                          <input
+                            type="text"
+                            value={manualEligibility}
+                            onChange={(e) => setManualEligibility(e.target.value)}
+                            placeholder="e.g. Pending Technical Verification"
+                            className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded text-xs"
+                          />
+                        </div>
                       </div>
                     </div>
                   )}

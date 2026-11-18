@@ -22,6 +22,7 @@ import { Customer, Opportunity, Lead, Quotation, QuotationTemplate, Product, Quo
 import { calculateQuotation, validateQuotationCalculation } from '@/lib/quotationCalculator';
 import { formatCurrencyINR } from '@/lib/utils';
 import { QuotationPreviewModal } from './QuotationPreviewModal';
+import { getCanonicalCustomerName } from '@/features/crm/utils/leadUtils';
 
 interface QuotationFormModalProps {
   isOpen: boolean;
@@ -352,7 +353,7 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
             setLeadId(initialLead.id);
             setLeadNumber(initialLead.leadNumber);
             setCustomerId(initialLead.customerId || (initialLead.id ? `cust_${initialLead.id}` : ''));
-            setCustomerName(soForm?.customerName || initialLead.companyName || initialLead.contactPerson);
+            setCustomerName(getCanonicalCustomerName(initialLead) || soForm?.customerName || initialLead.companyName || initialLead.contactPerson);
             setCustomerPhone(soForm?.customerContactNumber || initialLead.phone);
             setCustomerEmail(survey?.mailId || initialLead.email || '');
             setCustomerAddress(survey?.address || soForm?.billingAddress || initialLead.address || '');

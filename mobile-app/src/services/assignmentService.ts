@@ -42,7 +42,15 @@ export interface AssignmentItem {
 
 export function mapLeadToAssignment(lead: Lead): AssignmentItem {
   const cleanLeadNumber = sanitizeLeadNumber(lead.leadNumber || lead.id);
-  const cleanCustomerName = sanitizeText(lead.salesOrderForm?.customerName || lead.contactPerson || lead.name || 'Customer');
+  const cleanCustomerName = sanitizeText(
+    lead.customerDisplayName ||
+    (lead.nameSource === 'EB_BILL' && lead.ebConsumerName ? lead.ebConsumerName : null) ||
+    lead.ebConsumerName ||
+    lead.salesOrderForm?.customerName ||
+    lead.contactPerson ||
+    lead.name ||
+    'Customer'
+  );
   const cleanAddress = sanitizeText(lead.salesOrderForm?.billingAddress || lead.address || '');
 
   return {

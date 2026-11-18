@@ -17,6 +17,7 @@ import {
   UserProfile 
 } from '@/types';
 import { crmService, CreateFollowUpInput } from '@/services/crmService';
+import { getCanonicalCustomerName } from '../utils/leadUtils';
 
 interface FollowUpModalProps {
   isOpen: boolean;
@@ -74,7 +75,7 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
       const payload: CreateFollowUpInput = {
         organizationId,
         leadId: lead.id,
-        leadName: lead.contactPerson,
+        leadName: getCanonicalCustomerName(lead),
         leadPhone: lead.phone,
         leadCompany: lead.companyName,
         assignedTo,
@@ -107,7 +108,7 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
             <div>
               <h2 className="text-sm font-bold text-slate-900">Schedule Follow-up</h2>
               <p className="text-[11px] text-slate-500">
-                For Lead: <span className="text-amber-600 font-semibold">{lead.leadNumber}</span> ({lead.contactPerson})
+                For Lead: <span className="text-amber-600 font-semibold">{lead.leadNumber}</span> ({getCanonicalCustomerName(lead)})
               </p>
             </div>
           </div>

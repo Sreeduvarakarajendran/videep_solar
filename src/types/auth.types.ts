@@ -113,10 +113,13 @@ export interface UserProfile {
   email: string;
   phone: string;
   phoneNumber?: string; // alias for phone
+  designation?: string;
   roleId: string;
   role: SystemRole;
   active: boolean;
   status?: 'ACTIVE' | 'INVITED' | 'SUSPENDED';
+  mustChangePassword?: boolean;
+  isSuperAdmin?: boolean;
   allowedLocationIds?: string[];
   lastLoginAt?: string;
   createdAt: string;

@@ -38,7 +38,8 @@ interface PDFExtractionReviewModalProps {
   onApplyAutofill: (
     target: 'salesOrderForm' | 'technicalSurvey' | 'both',
     updatedSalesForm?: Partial<SalesOrderFormData>,
-    updatedSurvey?: Partial<SiteSurveyChecklistData>
+    updatedSurvey?: Partial<SiteSurveyChecklistData>,
+    confirmedCustomerName?: string
   ) => void;
   canEdit?: boolean;
 }
@@ -102,6 +103,8 @@ export const PDFExtractionReviewModal: React.FC<PDFExtractionReviewModalProps> =
     let salesPayload: Partial<SalesOrderFormData> | undefined;
     let surveyPayload: Partial<SiteSurveyChecklistData> | undefined;
 
+    const confirmedCustomerName = editableData.consumerName?.trim() || pdf.extractedData?.consumerName?.trim();
+
     if (target === 'salesOrderForm' || target === 'both') {
       salesPayload = buildSalesOrderFormAutofill(
         editableData,
@@ -109,6 +112,10 @@ export const PDFExtractionReviewModal: React.FC<PDFExtractionReviewModalProps> =
         lead.salesOrderForm,
         conflictChoices
       );
+      if (salesPayload && confirmedCustomerName) {
+        salesPayload.customerName = confirmedCustomerName;
+        salesPayload.tnebConsumerName = confirmedCustomerName;
+      }
     }
 
     if (target === 'technicalSurvey' || target === 'both') {
@@ -117,9 +124,13 @@ export const PDFExtractionReviewModal: React.FC<PDFExtractionReviewModalProps> =
         pdf,
         lead.siteSurveyChecklist
       );
+      if (surveyPayload && confirmedCustomerName) {
+        surveyPayload.customerName = confirmedCustomerName;
+        surveyPayload.existingEbName = confirmedCustomerName;
+      }
     }
 
-    onApplyAutofill(target, salesPayload, surveyPayload);
+    onApplyAutofill(target, salesPayload, surveyPayload, confirmedCustomerName);
     onClose();
   };
 

@@ -35,6 +35,7 @@ import {
 import { crmService, PERMITTED_LEAD_TRANSITIONS } from '@/services/crmService';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { matchesLeadLocation } from './CRMReportExportModal';
+import { getCanonicalCustomerName } from '../utils/leadUtils';
 
 export interface KanbanColumnDef {
   status: LeadStatus;
@@ -303,7 +304,8 @@ export const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({
       // Search term
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
-        const matchesName = l.name?.toLowerCase().includes(q) || l.contactPerson?.toLowerCase().includes(q);
+        const canonical = getCanonicalCustomerName(l).toLowerCase();
+        const matchesName = canonical.includes(q) || l.name?.toLowerCase().includes(q) || l.contactPerson?.toLowerCase().includes(q);
         const matchesCompany = l.companyName?.toLowerCase().includes(q);
         const matchesPhone = l.phone?.toLowerCase().includes(q);
         const matchesRef = l.leadNumber?.toLowerCase().includes(q);
@@ -1034,8 +1036,13 @@ export const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({
                         <div className="flex items-start justify-between gap-2">
                           <div className="truncate">
                             <span className="text-xs font-bold text-slate-900 block truncate group-hover:text-blue-600 transition-colors">
-                              {lead.companyName || lead.contactPerson || lead.name}
+                              {getCanonicalCustomerName(lead)}
                             </span>
+                            {lead.companyName && lead.companyName !== getCanonicalCustomerName(lead) && (
+                              <span className="text-[10px] text-slate-400 block truncate font-normal">
+                                {lead.companyName}
+                              </span>
+                            )}
                             <span className="text-[11px] text-slate-500 font-medium block truncate mt-0.5">
                               {lead.productInterest || lead.systemType || (lead.capacityKw ? `${lead.capacityKw} kW System` : 'Commercial Rooftop')}
                             </span>
