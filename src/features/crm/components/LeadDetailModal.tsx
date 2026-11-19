@@ -35,6 +35,9 @@ import {
   ShieldCheck,
   PackageCheck,
   Receipt,
+  Camera,
+  Video,
+  Eye,
 } from 'lucide-react';
 import { 
   Lead, 
@@ -69,6 +72,7 @@ import { DispatchFormModal } from '@/features/dispatch/components/DispatchFormMo
 import { InvoiceFormModal } from '@/features/billing/components/InvoiceFormModal';
 import { GenerateEWayBillModal } from '@/features/dispatch/components/GenerateEWayBillModal';
 import { EWayBillCertificateModal } from '@/features/dispatch/components/EWayBillCertificateModal';
+import { SurveyMediaGalleryModal } from './SurveyMediaGalleryModal';
 
 interface LeadDetailModalProps {
   isOpen: boolean;
@@ -149,6 +153,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
   const [showEwbCertModal, setShowEwbCertModal] = useState(false);
   const [reservingStock, setReservingStock] = useState(false);
   const [stockActionResult, setStockActionResult] = useState<string | null>(null);
+  const [showSurveyMediaModal, setShowSurveyMediaModal] = useState(false);
 
   const loadDownstream = async (soId: string) => {
     try {
@@ -1712,28 +1717,95 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                         Technical engineer roof inspection and electrical verification
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenSiteSurvey && onOpenSiteSurvey(lead)}
-                      disabled={!isTechnicalAssigned}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs cursor-pointer"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      <span>{lead.siteSurveyChecklist ? 'Edit Survey Checklist' : 'Fill Survey Checklist'}</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowSurveyMediaModal(true)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-semibold border border-purple-200 transition-colors shadow-2xs cursor-pointer"
+                      >
+                        <Camera className="h-3.5 w-3.5 text-purple-600" />
+                        <span>Survey Media</span>
+                        {lead.siteSurveyChecklist?.mediaSubmission?.mediaCompleted || 
+                         (lead.siteSurveyChecklist?.mediaSubmission?.photos?.length === 4 && lead.siteSurveyChecklist?.mediaSubmission?.video?.url) ? (
+                          <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">4P + 1V</span>
+                        ) : (lead.siteSurveyChecklist?.mediaSubmission?.photos?.length || 0) > 0 ? (
+                          <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700">
+                            {lead.siteSurveyChecklist?.mediaSubmission?.photos?.length || 0}/4 Photos
+                          </span>
+                        ) : null}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSiteSurvey && onOpenSiteSurvey(lead)}
+                        disabled={!isTechnicalAssigned}
+                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs cursor-pointer"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        <span>{lead.siteSurveyChecklist ? 'Edit Survey Checklist' : 'Fill Survey Checklist'}</span>
+                      </button>
+                    </div>
                   </div>
 
                   {lead.siteSurveyChecklist ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                      <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
-                        <span className="font-bold text-slate-800 text-[11px] block">Survey Findings</span>
-                        <div className="flex justify-between"><span className="text-slate-500">Roof Type:</span> <span className="font-medium text-slate-900">{lead.siteSurveyChecklist.typeOfRoof || 'RCC Flat'}</span></div>
-                        <div className="flex justify-between"><span className="text-slate-500">Shade Free Area:</span> <span className="font-medium text-slate-900">{lead.siteSurveyChecklist.shadeFreeArea || 'Adequate'}</span></div>
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
+                          <span className="font-bold text-slate-800 text-[11px] block">Survey Findings</span>
+                          <div className="flex justify-between"><span className="text-slate-500">Roof Type:</span> <span className="font-medium text-slate-900">{lead.siteSurveyChecklist.typeOfRoof || 'RCC Flat'}</span></div>
+                          <div className="flex justify-between"><span className="text-slate-500">Shade Free Area:</span> <span className="font-medium text-slate-900">{lead.siteSurveyChecklist.shadeFreeArea || 'Adequate'}</span></div>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
+                          <span className="font-bold text-slate-800 text-[11px] block">Electrical Verification</span>
+                          <div className="flex justify-between"><span className="text-slate-500">Earth Pits:</span> <span className="font-mono text-blue-600 font-bold">{lead.siteSurveyChecklist.noOfEarthPits || '3'}</span></div>
+                          <div className="flex justify-between"><span className="text-slate-500">Sanctioned:</span> <span className="font-medium text-slate-900">{lead.siteSurveyChecklist.proposedPlantCapacity || '5 kW'}</span></div>
+                        </div>
                       </div>
-                      <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
-                        <span className="font-bold text-slate-800 text-[11px] block">Electrical Verification</span>
-                        <div className="flex justify-between"><span className="text-slate-500">Earth Pits:</span> <span className="font-mono text-blue-600 font-bold">{lead.siteSurveyChecklist.noOfEarthPits || '3'}</span></div>
-                        <div className="flex justify-between"><span className="text-slate-500">Sanctioned:</span> <span className="font-medium text-slate-900">{lead.siteSurveyChecklist.proposedPlantCapacity || '5 kW'}</span></div>
+
+                      {/* Site Survey Media Preview Bar */}
+                      <div className="p-3.5 bg-gradient-to-r from-purple-50/50 to-indigo-50/30 rounded-xl border border-purple-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="p-2 bg-purple-100 text-purple-700 rounded-lg">
+                            <Camera className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-slate-900">Mandatory Survey Media</span>
+                              {lead.siteSurveyChecklist.mediaSubmission?.mediaCompleted || 
+                               (lead.siteSurveyChecklist.mediaSubmission?.photos?.length === 4 && lead.siteSurveyChecklist.mediaSubmission?.video?.url) ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-200">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  <span>Complete (4 Photos + 1 Video)</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-200">
+                                  <AlertCircle className="h-3 w-3" />
+                                  <span>Pending Media Files</span>
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1 flex-wrap">
+                              <Camera className="h-3 w-3 inline text-purple-600" />
+                              <span>{lead.siteSurveyChecklist.mediaSubmission?.photos?.length || 0}/4 Photos</span>
+                              <span className="mx-0.5">•</span>
+                              <Video className="h-3 w-3 inline text-purple-600" />
+                              <span>{lead.siteSurveyChecklist.mediaSubmission?.video?.url ? '1/1 Video' : '0/1 Video'}</span>
+                              {lead.siteSurveyChecklist.mediaSubmission?.submittedByName && (
+                                <>
+                                  <span className="mx-0.5">•</span>
+                                  <span>by {lead.siteSurveyChecklist.mediaSubmission.submittedByName}</span>
+                                </>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowSurveyMediaModal(true)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>View Media Gallery</span>
+                        </button>
                       </div>
                     </div>
                   ) : (
@@ -2638,6 +2710,15 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
           onStatusUpdate={() => {
             if (lead.salesOrderId) loadDownstream(lead.salesOrderId);
           }}
+        />
+      )}
+
+      {/* Survey Media Gallery & Lightbox Modal (4 Photos + 1 Video) */}
+      {showSurveyMediaModal && (
+        <SurveyMediaGalleryModal
+          isOpen={showSurveyMediaModal}
+          onClose={() => setShowSurveyMediaModal(false)}
+          lead={lead}
         />
       )}
     </div>

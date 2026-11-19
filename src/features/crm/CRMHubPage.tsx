@@ -37,6 +37,7 @@ import {
   Calendar,
   Layers,
   Trash2,
+  ClipboardCheck,
 } from 'lucide-react';
 
 import { useDebounce } from '@/lib/useDebounce';
@@ -59,6 +60,7 @@ import { LeadKanbanBoard } from './components/LeadKanbanBoard';
 import { SalesOrderFormModal } from './components/SalesOrderFormModal';
 import { TechnicalTransferModal } from './components/TechnicalTransferModal';
 import { SiteSurveyChecklistModal } from './components/SiteSurveyChecklistModal';
+import { SiteSurveysDashboardView } from './components/SiteSurveysDashboardView';
 import { QuotationFormModal } from '@/features/quotations/components/QuotationFormModal';
 import { CRMReportExportModal, matchesLeadLocation } from './components/CRMReportExportModal';
 import { GlobalLocationDropdown } from './components/GlobalLocationDropdown';
@@ -70,13 +72,14 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
-export type CRMTab = 'leads' | 'calls' | 'followups' | 'pipeline' | 'customers' | 'opportunities' | 'dashboard' | 'recycle-bin';
+export type CRMTab = 'leads' | 'calls' | 'followups' | 'pipeline' | 'surveys' | 'customers' | 'opportunities' | 'dashboard' | 'recycle-bin';
 
 const resolveCrmTabParam = (param: string | null): CRMTab | null => {
   if (!param) return null;
   if (param === 'telecalling' || param === 'calls') return 'calls';
+  if (param === 'surveys' || param === 'survey' || param === 'site-surveys') return 'surveys';
   if (param === 'recycle-bin' || param === 'trash') return 'recycle-bin';
-  if (['leads', 'followups', 'pipeline', 'customers', 'opportunities', 'dashboard', 'recycle-bin'].includes(param)) {
+  if (['leads', 'followups', 'pipeline', 'surveys', 'customers', 'opportunities', 'dashboard', 'recycle-bin'].includes(param)) {
     return param as CRMTab;
   }
   return null;
@@ -863,6 +866,21 @@ export const CRMHubPage: React.FC = () => {
           <span>Sales Pipeline</span>
           <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-200/80 text-slate-700 font-bold">
             {locationScopedLeads.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => handleTabSelect('surveys')}
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'surveys'
+              ? 'bg-white text-slate-900 font-bold shadow-2xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+          }`}
+        >
+          <ClipboardCheck className="h-3.5 w-3.5 text-purple-600" />
+          <span>Site Surveys</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-purple-100 text-purple-800 font-bold">
+            {locationScopedLeads.filter(l => Boolean(l.technicalEngineerId || l.siteSurveyChecklist || l.siteSurveyFormStatus)).length}
           </span>
         </button>
 
@@ -1676,6 +1694,22 @@ export const CRMHubPage: React.FC = () => {
           onRefresh={loadCRMData}
           currentUser={currentUser}
           onSelectLeadById={handleSelectLeadById}
+        />
+      )}
+
+      {/* TAB: SITE SURVEYS & MEDIA MANAGEMENT */}
+      {activeTab === 'surveys' && (
+        <SiteSurveysDashboardView
+          leads={locationScopedLeads}
+          teamMembers={teamMembers}
+          currentUser={currentUser}
+          onOpenSiteSurvey={(lead) => {
+            setSelectedLeadForSiteSurvey(lead);
+          }}
+          onSelectLead={(lead) => {
+            setSelectedLeadForDetail(lead);
+          }}
+          onRefresh={loadCRMData}
         />
       )}
 

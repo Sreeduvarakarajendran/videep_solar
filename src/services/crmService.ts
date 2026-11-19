@@ -1426,6 +1426,16 @@ export const crmService = {
       isQuotationReady: readiness.isReady,
       workflowStage: targetStatus === 'COMPLETED' ? 'SURVEY_COMPLETED' : lead.workflowStage,
       updatedAt: now,
+      ...(payload.mediaSubmission ? {
+        mediaSubmission: payload.mediaSubmission as any,
+        photos: (payload.mediaSubmission.photos || []).map((p) => p.url),
+        videos: payload.mediaSubmission.video?.url ? [payload.mediaSubmission.video.url] : [],
+        surveyDetails: {
+          ...(lead.surveyDetails || {}),
+          sitePhotoUrls: (payload.mediaSubmission.photos || []).map((p) => p.url),
+          siteVideoUrls: payload.mediaSubmission.video?.url ? [payload.mediaSubmission.video.url] : [],
+        } as any,
+      } : {}),
     };
 
     if (localTestStore.isTestModeActive()) {

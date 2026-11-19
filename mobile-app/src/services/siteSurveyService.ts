@@ -1,10 +1,19 @@
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { db, storage } from '../config/firebase';
-import { SiteSurveyChecklistData, SiteSurveyFormStatus, Lead, GeoLocationRecord } from '../types';
+import { 
+  SiteSurveyChecklistData, 
+  SiteSurveyFormStatus, 
+  Lead, 
+  GeoLocationRecord,
+  SurveyMediaItem,
+  SurveyVideoItem,
+  SurveyMediaSubmission
+} from '../types';
 import { DEFAULT_ORGANIZATION_ID } from '../config/constants';
 import { notificationService } from './notificationService';
 import { offlineStorageService } from './offlineStorageService';
+import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 
 export interface SurveyValidationResult {
   isValid: boolean;
@@ -55,8 +64,12 @@ export const siteSurveyService = {
   /**
    * Validates survey payload before final submission
    * Strictly enforces Non-Invention: unmeasured fields may be empty, but proposedPlantCapacity is mandatory
+   * Enforces 4 photos + 1 video when isFinalSubmit is true
    */
-  validateSurvey(data: Partial<SiteSurveyChecklistData>): SurveyValidationResult {
+  validateSurvey(
+    data: Partial<SiteSurveyChecklistData>,
+    options?: { isFinalSubmit?: boolean }
+  ): SurveyValidationResult {
     const errors: string[] = [];
 
     if (!data.proposedPlantCapacity || !data.proposedPlantCapacity.trim()) {
@@ -70,6 +83,28 @@ export const siteSurveyService = {
       } else if (!isNaN(v) && v >= 3.0) {
         // High neutral-earth voltage warning
         console.warn(`[SAFETY] High Neutral-Earth Voltage detected: ${v}V (threshold: 3.0V).`);
+      }
+    }
+
+    // Strict Media Submission Validation on Final Submission
+    if (options?.isFinalSubmit) {
+      const mediaSubmission = data.mediaSubmission;
+      const photos = mediaSubmission?.photos || [];
+      const video = mediaSubmission?.video;
+
+      if (photos.length !== 4) {
+        errors.push(`Site Survey requires exactly 4 photographs (1 per section). Currently provided: ${photos.length}.`);
+      } else {
+        const slotsPresent = new Set(photos.map((p) => p.slot));
+        for (const s of [1, 2, 3, 4] as const) {
+          if (!slotsPresent.has(s)) {
+            errors.push(`Photo slot ${s} is missing.`);
+          }
+        }
+      }
+
+      if (!video || !video.url) {
+        errors.push('Site Survey requires exactly 1 rooftop walk-around inspection video.');
       }
     }
 
@@ -152,7 +187,7 @@ export const siteSurveyService = {
     payload: Partial<SiteSurveyChecklistData> & { siteLocationConfirmed?: boolean; locationConfirmed?: boolean },
     currentUser: { uid: string; name: string; role?: string }
   ): Promise<Lead> {
-    const validation = this.validateSurvey(payload);
+    const validation = this.validateSurvey(payload, { isFinalSubmit: true });
     if (!validation.isValid) {
       throw new Error(`Validation Error: ${validation.errors.join(' ')}`);
     }
@@ -173,7 +208,7 @@ export const siteSurveyService = {
       lead.siteSurveyStatus === 'COMPLETED' ||
       Boolean(lead.siteSurveyChecklist?.completedAt);
     if (isLocked && currentUser.role !== 'ADMIN' && currentUser.role !== 'MANAGER') {
-      throw new Error('Site Survey has already been submitted and is locked. Contact Admin or Manager to reopen it.');
+      throw new Error('Site Survey has already been submitted and is locked. Duplicate submission is prevented.');
     }
 
     const now = new Date().toISOString();
@@ -197,6 +232,19 @@ export const siteSurveyService = {
         }
       : lead.siteLocation;
 
+    const mediaSubmission: SurveyMediaSubmission | undefined = payload.mediaSubmission
+      ? {
+          ...payload.mediaSubmission,
+          mediaCompleted: true,
+          submittedAt: now,
+          submittedBy: currentUser.uid,
+          submittedByName: currentUser.name,
+        }
+      : undefined;
+
+    const photoUrls = mediaSubmission?.photos?.map((p) => p.url) || payload.photos || [];
+    const videoUrls = mediaSubmission?.video?.url ? [mediaSubmission.video.url] : (payload.videos || []);
+
     const siteSurveyChecklist: SiteSurveyChecklistData = {
       ...(lead.siteSurveyChecklist || {}),
       ...payload,
@@ -213,6 +261,9 @@ export const siteSurveyService = {
       contactNumber: payload.contactNumber || lead.phone || '',
       address: payload.address || lead.address || '',
       proposedPlantCapacity: payload.proposedPlantCapacity!,
+      photos: photoUrls,
+      videos: videoUrls,
+      ...(mediaSubmission ? { mediaSubmission } : {}),
       savedAt: now,
       completedAt: now,
       completedBy: currentUser.uid,
@@ -229,9 +280,13 @@ export const siteSurveyService = {
       siteSurveyFormStatus: 'COMPLETED' as SiteSurveyFormStatus,
       siteSurveyStatus: 'COMPLETED',
       siteSurveyUpdatedAt: now,
+      siteSurveyMediaStatus: 'COMPLETED',
       siteLocationConfirmed: locationConfirmed,
       ...(siteLocation ? { siteLocation } : {}),
       ...(locationConfirmed ? { siteLocationConfirmedAt: lead.siteLocationConfirmedAt || now } : {}),
+      ...(mediaSubmission ? { mediaSubmission } : {}),
+      photos: photoUrls,
+      videos: videoUrls,
       workflowStage: 'SURVEY_COMPLETED',
       isQuotationReady: true,
       updatedAt: now,
@@ -247,8 +302,11 @@ export const siteSurveyService = {
       }
     }
 
-    if (payload.photos && payload.photos.length > 0) {
-      updates['surveyDetails.sitePhotoUrls'] = payload.photos;
+    if (photoUrls.length > 0) {
+      updates['surveyDetails.sitePhotoUrls'] = photoUrls;
+    }
+    if (videoUrls.length > 0) {
+      updates['surveyDetails.siteVideoUrls'] = videoUrls;
     }
 
     try {
@@ -280,7 +338,122 @@ export const siteSurveyService = {
   },
 
   /**
-   * Uploads compressed photo file to Cloud Storage
+   * Uploads survey photo or video to Firebase Storage with resumable progress tracking
+   * Logical path: site-surveys/{leadId}/{surveyId}/photos/ or site-surveys/{leadId}/{surveyId}/videos/
+   */
+  async uploadSurveyMediaItem(params: {
+    leadId: string;
+    surveyId: string;
+    type: 'photo' | 'video';
+    slot?: 1 | 2 | 3 | 4;
+    label: string;
+    uri: string;
+    fileSizeBytes?: number;
+    mimeType?: string;
+    onProgress?: (percent: number) => void;
+  }): Promise<SurveyMediaItem | SurveyVideoItem> {
+    const { leadId, surveyId, type, slot, label, uri, onProgress } = params;
+    const now = Date.now();
+
+    // Size limit check
+    const maxPhotoBytes = 15 * 1024 * 1024; // 15MB
+    const maxVideoBytes = 100 * 1024 * 1024; // 100MB
+
+    let blob: Blob;
+    try {
+      const resp = await fetch(uri);
+      blob = await resp.blob();
+    } catch (fetchErr: any) {
+      throw new Error(`Failed to read media file for upload: ${fetchErr?.message || 'File access error'}`);
+    }
+
+    const actualSize = blob.size || params.fileSizeBytes || 0;
+    const detectedType = blob.type || params.mimeType || (type === 'video' ? 'video/mp4' : 'image/jpeg');
+
+    if (type === 'photo' && actualSize > maxPhotoBytes) {
+      throw new Error(`Photo size (${(actualSize / (1024 * 1024)).toFixed(1)}MB) exceeds maximum limit of 15MB.`);
+    }
+
+    if (type === 'video' && actualSize > maxVideoBytes) {
+      throw new Error(`Video size (${(actualSize / (1024 * 1024)).toFixed(1)}MB) exceeds maximum limit of 100MB.`);
+    }
+
+    const ext = type === 'video' 
+      ? (detectedType.includes('quicktime') ? 'mov' : 'mp4') 
+      : (detectedType.includes('png') ? 'png' : 'jpg');
+
+    const fileName = type === 'video'
+      ? `video_${now}.${ext}`
+      : `photo_slot_${slot || 1}_${now}.${ext}`;
+
+    const subDir = type === 'video' ? 'videos' : 'photos';
+    const storagePath = `site-surveys/${leadId}/${surveyId}/${subDir}/${fileName}`;
+    const storageRef = ref(storage, storagePath);
+
+    // Resumable upload with retry loop
+    let lastError: any = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const uploadTask = uploadBytesResumable(storageRef, blob, {
+          contentType: detectedType,
+          customMetadata: {
+            leadId,
+            surveyId,
+            mediaType: type,
+            slot: slot ? String(slot) : 'video',
+            label,
+          },
+        });
+
+        if (onProgress) {
+          uploadTask.on('state_changed', (snapshot) => {
+            if (snapshot.totalBytes > 0) {
+              const pct = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+              onProgress(Math.min(100, Math.max(0, pct)));
+            }
+          });
+        }
+
+        const snapshot = await uploadTask;
+        const downloadUrl = await getDownloadURL(snapshot.ref);
+
+        if (type === 'video') {
+          const videoItem: SurveyVideoItem = {
+            url: downloadUrl,
+            storagePath,
+            fileName,
+            fileSizeBytes: actualSize,
+            contentType: detectedType,
+            uploadedAt: new Date().toISOString(),
+          };
+          return videoItem;
+        } else {
+          const photoItem: SurveyMediaItem = {
+            slot: (slot || 1) as 1 | 2 | 3 | 4,
+            label,
+            url: downloadUrl,
+            storagePath,
+            fileName,
+            fileSizeBytes: actualSize,
+            contentType: detectedType,
+            uploadedAt: new Date().toISOString(),
+          };
+          return photoItem;
+        }
+      } catch (err: any) {
+        lastError = err;
+        console.warn(`[UPLOAD] Attempt ${attempt} failed for ${storagePath}:`, err?.message || err);
+        if (attempt < 3) {
+          await new Promise((res) => setTimeout(res, 1000 * attempt));
+        }
+      }
+    }
+
+    throw new Error(`Upload failed after 3 attempts: ${lastError?.message || 'Storage error'}`);
+  },
+
+  /**
+   * Legacy upload survey photo (kept for backward compatibility)
    */
   async uploadSurveyPhoto(
     leadId: string,
@@ -288,7 +461,6 @@ export const siteSurveyService = {
     fileBlobOrUri: any,
     organizationId: string = DEFAULT_ORGANIZATION_ID
   ): Promise<string> {
-    const { ref, uploadBytesResumable, getDownloadURL } = require('firebase/storage');
     const filename = `${category}_${Date.now()}.jpg`;
     const storagePath = `organizations/${organizationId}/surveys/${leadId}/${filename}`;
     const storageRef = ref(storage, storagePath);

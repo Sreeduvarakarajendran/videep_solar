@@ -384,6 +384,7 @@ export interface SiteSurveyChecklistData {
   photos?: string[];
   videos?: string[];
   documents?: any[];
+  mediaSubmission?: SurveyMediaSubmission;
 
   // Linked PDF Autofill Meta
   serviceDetailsPdfId?: string;
@@ -395,6 +396,36 @@ export interface SiteSurveyChecklistData {
   solarEligibilityRemarks?: string;
   salesLocation?: GeoLocationRecord;
   installationAddress?: string;
+}
+
+export interface SurveyMediaItem {
+  slot: 1 | 2 | 3 | 4;
+  label: string;
+  url: string;
+  storagePath: string;
+  fileName: string;
+  fileSizeBytes: number;
+  contentType: string;
+  uploadedAt: string;
+}
+
+export interface SurveyVideoItem {
+  url: string;
+  storagePath: string;
+  fileName: string;
+  fileSizeBytes: number;
+  durationSeconds?: number;
+  contentType: string;
+  uploadedAt: string;
+}
+
+export interface SurveyMediaSubmission {
+  mediaCompleted: boolean;
+  submittedAt: string;
+  submittedBy: string;
+  submittedByName: string;
+  photos: SurveyMediaItem[];
+  video?: SurveyVideoItem;
 }
 
 export type SiteSurveyFormStatus = 'NOT_STARTED' | 'DRAFT' | 'COMPLETED' | 'SUBMITTED' | 'IN_PROGRESS' | 'VISIT_SCHEDULED';

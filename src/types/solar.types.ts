@@ -112,6 +112,7 @@ export interface SiteSurveyDetails {
   isLocationManuallyEntered?: boolean;
   locationCapturedAt?: string;
   sitePhotoUrls?: string[];
+  siteVideoUrls?: string[];
   civilWorkRequired?: boolean;
   civilWorkNotes?: string;
 }

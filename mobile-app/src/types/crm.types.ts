@@ -248,11 +248,42 @@ export interface SiteSurveyChecklistData {
   photos?: string[];
   videos?: string[];
   documents?: SurveyDocumentAttachment[];
+  mediaSubmission?: SurveyMediaSubmission;
   photoPanoramaUrl?: string;
   photoShadingUrl?: string;
   photoMeterBoardUrl?: string;
   photoInverterWallUrl?: string;
   photoEarthingPitUrl?: string;
+}
+
+export interface SurveyMediaItem {
+  slot: 1 | 2 | 3 | 4;
+  label: string;
+  url: string;
+  storagePath: string;
+  fileName: string;
+  fileSizeBytes: number;
+  contentType: string;
+  uploadedAt: string;
+}
+
+export interface SurveyVideoItem {
+  url: string;
+  storagePath: string;
+  fileName: string;
+  fileSizeBytes: number;
+  durationSeconds?: number;
+  contentType: string;
+  uploadedAt: string;
+}
+
+export interface SurveyMediaSubmission {
+  mediaCompleted: boolean;
+  submittedAt: string;
+  submittedBy: string;
+  submittedByName: string;
+  photos: SurveyMediaItem[];
+  video?: SurveyVideoItem;
 }
 
 export interface SurveyDocumentAttachment {
@@ -291,6 +322,7 @@ export interface SiteSurveyDetails {
   isLocationManuallyEntered?: boolean;
   locationCapturedAt?: string;
   sitePhotoUrls?: string[];
+  siteVideoUrls?: string[];
   civilWorkRequired?: boolean;
   civilWorkNotes?: string;
 }

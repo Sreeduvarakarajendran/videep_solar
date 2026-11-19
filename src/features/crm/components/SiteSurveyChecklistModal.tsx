@@ -9,7 +9,11 @@ import {
   Calendar,
   Zap,
   Sun,
-  Building
+  Building,
+  Camera,
+  Video,
+  Download,
+  Maximize2
 } from 'lucide-react';
 import { Lead, SiteSurveyChecklistData, SiteSurveyFormStatus } from '@/types';
 import { crmService } from '@/services/crmService';
@@ -32,7 +36,8 @@ export const SiteSurveyChecklistModal: React.FC<SiteSurveyChecklistModalProps> =
   canEdit = true,
 }) => {
   // Active Tab: All sections or targeted sections
-  const [activeSection, setActiveSection] = useState<'general' | 'electrical' | 'solar' | 'structural'>('general');
+  const [activeSection, setActiveSection] = useState<'general' | 'electrical' | 'solar' | 'structural' | 'media'>('general');
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   // Header & Connection
   const [date, setDate] = useState('');
@@ -416,6 +421,19 @@ export const SiteSurveyChecklistModal: React.FC<SiteSurveyChecklistModalProps> =
           >
             <Building className="h-3.5 w-3.5" />
             <span>Structural Informations</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('media')}
+            className={`py-2.5 border-b-2 font-semibold transition-colors flex items-center gap-1.5 ${
+              activeSection === 'media'
+                ? 'border-purple-500 text-purple-400'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <Camera className="h-3.5 w-3.5" />
+            <span>Survey Media (4 Photos + 1 Video)</span>
           </button>
         </div>
 
@@ -1256,6 +1274,167 @@ export const SiteSurveyChecklistModal: React.FC<SiteSurveyChecklistModalProps> =
                   className="w-full px-3 py-2 bg-background border border-input rounded-xl text-xs text-foreground focus:ring-1 focus:ring-purple-500 outline-none resize-none"
                 />
               </div>
+            </div>
+          )}
+
+          {/* TAB 5: SURVEY MEDIA (4 PHOTOS + 1 VIDEO) */}
+          {activeSection === 'media' && (
+            <div className="space-y-6">
+              {/* Photos Section */}
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                    <Camera className="h-4 w-4 text-purple-400" />
+                    <span>Four Mandatory Photographs</span>
+                  </h4>
+                  <span className="text-xs font-semibold text-purple-400">
+                    {(lead.siteSurveyChecklist?.mediaSubmission?.photos?.length || lead.surveyDetails?.sitePhotoUrls?.length || 0)} of 4 Uploaded
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {[
+                    { slot: 1, title: '1. Rooftop Structure & Panorama', desc: 'Roof area, type and orientation' },
+                    { slot: 2, title: '2. Shadow Analysis & Obstacles', desc: 'Parapet, water tanks, tree shades' },
+                    { slot: 3, title: '3. EB Meter Board & MSB', desc: 'TNEB meter, consumer number & service board' },
+                    { slot: 4, title: '4. Inverter & Earthing Pit', desc: 'Inverter wall & earth pit ground area' },
+                  ].map((s) => {
+                    const mediaPhotos = lead.siteSurveyChecklist?.mediaSubmission?.photos || [];
+                    const photoItem = mediaPhotos.find((p) => p.slot === s.slot);
+                    const fallbackUrl = (lead.surveyDetails?.sitePhotoUrls || lead.siteSurveyChecklist?.photos || [])[s.slot - 1];
+                    const url = photoItem?.url || fallbackUrl;
+
+                    return (
+                      <div key={s.slot} className="rounded-xl border border-border p-3 bg-secondary/20 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className="text-[11px] font-bold text-foreground">Slot {s.slot}</span>
+                            {url ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                                <CheckCircle2 className="h-3 w-3" />
+                                <span>Uploaded</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
+                                <AlertCircle className="h-3 w-3" />
+                                <span>Missing</span>
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-semibold text-foreground line-clamp-1">{s.title}</p>
+                          <p className="text-[10px] text-muted-foreground line-clamp-1 mb-2.5">{s.desc}</p>
+                        </div>
+
+                        {url ? (
+                          <div className="relative group rounded-lg overflow-hidden border border-border bg-black aspect-video flex items-center justify-center">
+                            <img src={url} alt={s.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setLightboxUrl(url)}
+                                className="p-2 rounded-full bg-purple-600 text-white hover:bg-purple-500 transition-colors shadow-lg"
+                                title="Enlarge"
+                              >
+                                <Maximize2 className="h-4 w-4" />
+                              </button>
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                download
+                                className="p-2 rounded-full bg-secondary text-foreground hover:bg-secondary/80 transition-colors shadow-lg"
+                                title="Download"
+                              >
+                                <Download className="h-4 w-4" />
+                              </a>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="rounded-lg border border-dashed border-border bg-secondary/10 aspect-video flex flex-col items-center justify-center text-muted-foreground text-[11px] gap-1 p-2">
+                            <Camera className="h-6 w-6 opacity-40" />
+                            <span>Photo pending</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Video Section */}
+              <div className="pt-2 border-t border-border">
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                    <Video className="h-4 w-4 text-purple-400" />
+                    <span>Rooftop Walk-Around Video (1 Required)</span>
+                  </h4>
+                  {lead.siteSurveyChecklist?.mediaSubmission?.video?.url || (lead.surveyDetails as any)?.siteVideoUrls?.[0] || lead.siteSurveyChecklist?.videos?.[0] ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-400">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Video Verified</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-400">
+                      <AlertCircle className="h-3.5 w-3.5" />
+                      <span>Video Pending</span>
+                    </span>
+                  )}
+                </div>
+
+                {(() => {
+                  const videoUrl = lead.siteSurveyChecklist?.mediaSubmission?.video?.url || (lead.surveyDetails as any)?.siteVideoUrls?.[0] || lead.siteSurveyChecklist?.videos?.[0];
+                  if (!videoUrl) {
+                    return (
+                      <div className="rounded-xl border border-dashed border-border bg-secondary/10 p-6 text-center flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                        <Video className="h-8 w-8 opacity-40 text-purple-400" />
+                        <p className="text-xs font-semibold text-foreground">No Video Uploaded</p>
+                        <p className="text-[11px] text-muted-foreground">Technician has not uploaded the rooftop walk-around video for this site survey.</p>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="bg-secondary/30 border border-border rounded-xl p-4 flex flex-col sm:flex-row gap-4 items-start">
+                      <div className="w-full sm:w-2/3 rounded-xl overflow-hidden border border-border bg-black shadow-md">
+                        <video controls preload="metadata" className="w-full max-h-[300px] aspect-video object-contain bg-black">
+                          <source src={videoUrl} type="video/mp4" />
+                          Your browser does not support HTML5 video.
+                        </video>
+                      </div>
+                      <div className="w-full sm:w-1/3 space-y-3">
+                        <h5 className="text-xs font-bold text-foreground">Rooftop Sweep & Cable Run</h5>
+                        <p className="text-[11px] text-muted-foreground">Streamed directly from Cloud Storage without local download.</p>
+                        <a
+                          href={videoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 w-full px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-sm transition-all"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>Download Video</span>
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Lightbox for single photo view */}
+              {lightboxUrl && (
+                <div 
+                  className="fixed inset-0 z-70 bg-black/95 flex items-center justify-center p-4 animate-fade-in"
+                  onClick={() => setLightboxUrl(null)}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setLightboxUrl(null)}
+                    className="absolute top-4 right-4 p-2 rounded-full bg-white/20 text-white hover:bg-white/40 transition-colors"
+                  >
+                    <X className="h-6 w-6" />
+                  </button>
+                  <img src={lightboxUrl} alt="Survey Enlarge" className="max-h-[90vh] max-w-[90vw] object-contain rounded-lg shadow-2xl" />
+                </div>
+              )}
             </div>
           )}
 

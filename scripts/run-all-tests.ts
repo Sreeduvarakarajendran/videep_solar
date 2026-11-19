@@ -31,6 +31,7 @@ const testScripts = [
   'scripts/test-inventory-sync-and-reversal-engine.ts',
   'scripts/test-firebase-shared-backend-integration.ts',
   'scripts/test-eb-consumer-name-workflow.ts',
+  'scripts/test-site-survey-media-workflow.ts',
 ];
 
 console.log('========================================================================');

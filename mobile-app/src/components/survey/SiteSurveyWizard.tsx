@@ -11,7 +11,7 @@ import {
   Linking,
   Platform
 } from 'react-native';
-import { Lead, SiteSurveyChecklistData } from '../../types';
+import { Lead, SiteSurveyChecklistData, SurveyMediaSubmission } from '../../types';
 import { siteSurveyService } from '../../services/siteSurveyService';
 import { SurveyPhotoCapture } from './SurveyPhotoCapture';
 import { TextInput } from '../common/TextInput';
@@ -20,6 +20,7 @@ import { Card } from '../common/Card';
 import { Badge } from '../common/Badge';
 import { 
   AlertTriangle, 
+  AlertCircle,
   CheckCircle, 
   Save, 
   Eye, 
@@ -180,9 +181,44 @@ export const SiteSurveyWizard: React.FC<SiteSurveyWizardProps> = ({
   const [notes, setNotes] = useState(existingSurvey.notes || '');
 
   // Photos, Videos & Documents
+  const [mediaSubmission, setMediaSubmission] = useState<SurveyMediaSubmission>(() => {
+    if (existingSurvey.mediaSubmission) return existingSurvey.mediaSubmission;
+    const initialPhotos = (existingSurvey.photos || lead.surveyDetails?.sitePhotoUrls || []).map((url, idx) => ({
+      slot: ((idx % 4) + 1) as 1 | 2 | 3 | 4,
+      label: `Photo ${((idx % 4) + 1)}`,
+      url,
+      storagePath: '',
+      fileName: `photo_${idx + 1}.jpg`,
+      fileSizeBytes: 0,
+      contentType: 'image/jpeg',
+      uploadedAt: new Date().toISOString(),
+    })).slice(0, 4);
+
+    const initialVideoUrl = existingSurvey.videos?.[0] || (lead.surveyDetails as any)?.siteVideoUrls?.[0];
+    const initialVideo = initialVideoUrl ? {
+      url: initialVideoUrl,
+      storagePath: '',
+      fileName: 'video.mp4',
+      fileSizeBytes: 0,
+      contentType: 'video/mp4',
+      uploadedAt: new Date().toISOString(),
+    } : undefined;
+
+    return {
+      mediaCompleted: initialPhotos.length === 4 && Boolean(initialVideo?.url),
+      submittedAt: '',
+      submittedBy: '',
+      submittedByName: '',
+      photos: initialPhotos,
+      video: initialVideo,
+    };
+  });
   const [photos, setPhotos] = useState<string[]>(existingSurvey.photos || lead.surveyDetails?.sitePhotoUrls || []);
   const [videos, setVideos] = useState<string[]>(existingSurvey.videos || (lead.surveyDetails as any)?.siteVideoUrls || []);
   const [documents, setDocuments] = useState(existingSurvey.documents || []);
+
+  const isMediaComplete = (mediaSubmission.photos || []).length === 4 && Boolean(mediaSubmission.video?.url);
+  const isSurveyLocked = lead.siteSurveyStatus === 'COMPLETED' || lead.siteSurveyFormStatus === 'COMPLETED';
 
   // Auto-calculate Shadow Free Area Sq Ft
   useEffect(() => {
@@ -287,8 +323,9 @@ export const SiteSurveyWizard: React.FC<SiteSurveyWizardProps> = ({
     solarEligibilityStatus: solarEligibilityStatus.trim(),
     solarEligibilityRemarks: solarEligibilityRemarks.trim(),
 
-    photos,
-    videos,
+    mediaSubmission,
+    photos: (mediaSubmission.photos || []).map((p) => p.url),
+    videos: mediaSubmission.video?.url ? [mediaSubmission.video.url] : [],
     documents,
   });
 
@@ -309,8 +346,24 @@ export const SiteSurveyWizard: React.FC<SiteSurveyWizardProps> = ({
   };
 
   const handleFinalSubmit = async () => {
+    if (isSurveyLocked && currentUser.role !== 'ADMIN' && currentUser.role !== 'MANAGER') {
+      Alert.alert('Survey Locked', 'This site survey has already been submitted and certified. Contact Admin to request revisions.');
+      return;
+    }
+
+    if (!isMediaComplete) {
+      Alert.alert(
+        'Mandatory Media Incomplete',
+        `Site Survey requires exactly 4 photographs and 1 video before submission.\n\n` +
+        `• Photos uploaded: ${(mediaSubmission.photos || []).length} / 4\n` +
+        `• Video uploaded: ${mediaSubmission.video?.url ? '1 / 1 (Ready)' : '0 / 1 (Missing)'}\n\n` +
+        `Please open the Structural Informations tab and upload all 5 required media files.`
+      );
+      return;
+    }
+
     const data = compileFormData();
-    const validation = siteSurveyService.validateSurvey(data);
+    const validation = siteSurveyService.validateSurvey(data, { isFinalSubmit: true });
 
     if (!validation.isValid) {
       Alert.alert('Validation Error', validation.errors.join('\n'));
@@ -323,7 +376,7 @@ export const SiteSurveyWizard: React.FC<SiteSurveyWizardProps> = ({
       setPreviewOpen(false);
       Alert.alert(
         'Site Survey Certified! ☀️',
-        `Site Survey and Actual Customer Site Location for ${customerName} have been certified and synchronized live to Desktop CRM & Sales.`,
+        `Site Survey and 5 Media Files (4 Photos + 1 Video) for ${customerName} have been certified and synchronized live to Desktop CRM & Sales.`,
         [
           {
             text: 'Back to Assignment Details',
@@ -908,8 +961,12 @@ export const SiteSurveyWizard: React.FC<SiteSurveyWizardProps> = ({
               <TextInput label="Engineer Site Notes & Feasibility Remarks" value={notes} onChangeText={setNotes} multiline />
             </Card>
 
-            {/* Dedicated Photo, Video & Document Capture Section */}
+            {/* Dedicated Mandatory 4 Photos + 1 Video Capture Section */}
             <SurveyPhotoCapture
+              leadId={lead.id}
+              surveyId={lead.siteSurveyId || `survey_${lead.id}`}
+              mediaSubmission={mediaSubmission}
+              onMediaSubmissionChange={setMediaSubmission}
               photos={photos}
               onPhotosChange={setPhotos}
               videos={videos}
@@ -942,12 +999,15 @@ export const SiteSurveyWizard: React.FC<SiteSurveyWizardProps> = ({
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.validateCompleteBtn, submitting ? { opacity: 0.7 } : null]}
+            style={[
+              styles.validateCompleteBtn, 
+              (!isMediaComplete || submitting) ? { opacity: 0.85, backgroundColor: isMediaComplete ? '#9333EA' : '#64748B' } : null
+            ]}
             onPress={() => setPreviewOpen(true)}
             disabled={savingDraft || submitting}
           >
             <Text style={styles.validateCompleteBtnText}>
-              Validate & Complete
+              {isMediaComplete ? 'Validate & Complete' : `Media Pending (${(mediaSubmission.photos || []).length}/4 Photos • ${mediaSubmission.video?.url ? '1/1' : '0/1'} Video)`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -985,7 +1045,27 @@ export const SiteSurveyWizard: React.FC<SiteSurveyWizardProps> = ({
               <Text style={styles.previewLine}>• Roof: {typeOfRoof} ({roofCondition})</Text>
               <Text style={styles.previewLine}>• Shadow Free Area: {shadowFreeAreaTotalSqFt || '0'} Sq Ft</Text>
               <Text style={styles.previewLine}>• Structure: {structureMaterialType} ({structureTiltAngleDegrees})</Text>
-              <Text style={styles.previewLine}>• Photos: {photos.length} uploaded</Text>
+
+              <Text style={styles.previewSection}>Survey Media Verification (4 Photos + 1 Video)</Text>
+              <Text style={styles.previewLine}>
+                • Photographs: <Text style={(mediaSubmission.photos || []).length === 4 ? styles.emeraldText : styles.boldAmber}>
+                  {(mediaSubmission.photos || []).length}/4 Uploaded {(mediaSubmission.photos || []).length === 4 ? '✓' : '(4 Required)'}
+                </Text>
+              </Text>
+              <Text style={styles.previewLine}>
+                • Walk-Around Video: <Text style={mediaSubmission.video?.url ? styles.emeraldText : styles.boldAmber}>
+                  {mediaSubmission.video?.url ? '1/1 Uploaded (Verified ✓)' : '0/1 (Missing - 1 Required)'}
+                </Text>
+              </Text>
+
+              {!isMediaComplete ? (
+                <View style={styles.mediaWarningBox}>
+                  <AlertCircle size={14} color="#B45309" style={{ marginRight: 6 }} />
+                  <Text style={styles.mediaWarningText}>
+                    Submission is locked: You must upload all 4 photos and 1 video before certifying this survey.
+                  </Text>
+                </View>
+              ) : null}
             </ScrollView>
 
             <View style={styles.modalFooter}>
@@ -997,12 +1077,13 @@ export const SiteSurveyWizard: React.FC<SiteSurveyWizardProps> = ({
                 style={{ flex: 1 }}
               />
               <Button
-                title="Confirm & Certify"
+                title={isMediaComplete ? "Confirm & Certify" : "Media Incomplete"}
                 variant="primary"
                 size="md"
                 loading={submitting}
+                disabled={!isMediaComplete || submitting}
                 onPress={handleFinalSubmit}
-                style={{ flex: 1.5 }}
+                style={{ flex: 1.5, opacity: isMediaComplete ? 1 : 0.6 }}
               />
             </View>
           </View>
@@ -1421,6 +1502,27 @@ const styles = StyleSheet.create({
   roseText: {
     color: colors.status.rose,
     fontWeight: '700',
+  },
+  emeraldText: {
+    color: '#15803D',
+    fontWeight: '800',
+  },
+  mediaWarningBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 10,
+  },
+  mediaWarningText: {
+    fontSize: 11,
+    color: '#92400E',
+    fontWeight: '700',
+    flex: 1,
+    lineHeight: 16,
   },
   modalFooter: {
     flexDirection: 'row',
