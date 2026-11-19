@@ -4,8 +4,8 @@
   "description": "Videep Solar Systems - Enterprise React Native Mobile Application",
   "main": "expo-router/entry",
   "scripts": {
-    "start": "expo start --port 8081",
-    "start:clean": "expo start --clear --port 8081",
+    "start": "EXPO_TOKEN=mdaWxyAWvlsXZ2hqt3H-F8IeM-Za1J4CTcUd4niY expo start --port 8081",
+    "start:clean": "EXPO_TOKEN=mdaWxyAWvlsXZ2hqt3H-F8IeM-Za1J4CTcUd4niY expo start --clear --port 8081",
     "clean:ports": "lsof -ti :8081 -ti :8082 | xargs kill -9 2>/dev/null || true",
     "android": "expo start --android",
     "ios": "expo start --ios",
