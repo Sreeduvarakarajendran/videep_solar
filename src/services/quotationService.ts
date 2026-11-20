@@ -31,6 +31,11 @@ import { auditService } from './auditService';
 import { notificationService } from './notificationService';
 import { localTestStore } from './localTestStore';
 import { sanitizeLeadNumber, sanitizeText } from '../lib/sanitizer';
+import { 
+  DEFAULT_COMPANY_LOCATIONS, 
+  DEFAULT_BANK_DETAILS, 
+  CompanyLocationConfig 
+} from '../config/companyConfig';
 
 /**
  * Strips undefined properties recursively so Firestore does not reject documents
@@ -77,6 +82,32 @@ export interface CreateQuotationInput {
   assignedSalespersonId: string;
   assignedSalespersonName: string;
   validUntil: string;
+
+  // Configurable & Editable Company, Location & Bank details
+  quotationLocation?: string;
+  companyName?: string;
+  companyAddress?: string;
+  companyGstin?: string;
+  companyPan?: string;
+  contactPerson?: string;
+  contactDesignation?: string;
+  contactPhone?: string;
+  secondaryPhone?: string;
+  contactEmail?: string;
+  approvedBy?: string;
+  managingDirector?: string;
+  managingDirectorPhone?: string;
+  bankAccountName?: string;
+  bankAccountNumber?: string;
+  bankName?: string;
+  bankIfscCode?: string;
+  bankBranch?: string;
+  paymentTerms?: string;
+  deliveryTerms?: string;
+  warrantyTerms?: string;
+  validityDays?: number;
+  companyProfileSnapshot?: any;
+
   items: Array<{
     productId?: string;
     productName: string;
@@ -161,8 +192,8 @@ export const quotationService = {
         name: 'VIDEEP SOLAR SYSTEMS',
         tagline: 'Leading Solar EPC, Rooftop Power Plants & Energy Solutions',
         address: 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU',
-        phone: '+91 98421 99887 / +91 422 245 1234',
-        email: 'sales@videepsolar.com',
+        phone: '99244010555',
+        email: 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM',
         website: 'https://videepsolar.com',
         gstin: '33AWHPJ4746N1Z6',
         pan: 'AWHPJ4746N',
@@ -171,7 +202,7 @@ export const quotationService = {
           accountName: 'VIDEEP SOLAR SYSTEMS',
           accountNumber: '1748010000000750',
           ifscCode: 'KVBL0001748',
-          branch: 'Saravanampatti Branch, Coimbatore',
+          branch: 'SARAVANAMPATTI, COIMBATORE',
         },
       },
       defaultTerms: [
@@ -206,6 +237,64 @@ export const quotationService = {
       updatedAt: now,
       createdBy: userId,
     };
+  },
+
+  /**
+   * Fetch company locations for organization (default: Coimbatore, Tirunelveli, Chennai)
+   */
+  async getCompanyLocations(organizationId: string): Promise<CompanyLocationConfig[]> {
+    try {
+      const orgRef = doc(db, 'organizations', organizationId);
+      const snap = await getDoc(orgRef);
+      if (snap.exists() && Array.isArray(snap.data()?.companyLocations) && snap.data().companyLocations.length > 0) {
+        const list: CompanyLocationConfig[] = snap.data().companyLocations;
+
+        // Ensure Coimbatore profile always has the authentic details restored from reference image
+        const cbe = list.find(l => l.name.toLowerCase() === 'coimbatore' || l.label?.toLowerCase() === 'coimbatore');
+        if (cbe) {
+          cbe.companyName = 'VIDEEP SOLAR SYSTEMS';
+          cbe.address = 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU';
+          cbe.contactPerson = 'BALRAVI';
+          cbe.designation = 'Operations Head';
+          cbe.phone = '99244010555';
+          cbe.secondaryPhone = '7010024251';
+          cbe.email = 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM';
+          cbe.approvedBy = 'BALRAVI';
+          cbe.managingDirector = 'K JEYANTHI';
+          cbe.managingDirectorPhone = '7010128898';
+          cbe.gstin = '33AWHPJ4746N1Z6';
+          cbe.bankDetails = DEFAULT_BANK_DETAILS;
+        }
+
+        // COIMBATORE MUST BE THE DEFAULT LOCATION
+        // Unless a user has explicitly marked another location (not legacy Tirunelveli) as default
+        const hasExplicitOtherDefault = list.some(l => l.isDefault && l.name.toLowerCase() !== 'coimbatore' && l.name.toLowerCase() !== 'tirunelveli');
+        if (!hasExplicitOtherDefault) {
+          list.forEach(l => {
+            l.isDefault = (l.name.toLowerCase() === 'coimbatore' || l.label?.toLowerCase() === 'coimbatore');
+          });
+        }
+        return list;
+      }
+    } catch (e) {
+      console.warn('Could not read company locations from Firestore:', e);
+    }
+    return DEFAULT_COMPANY_LOCATIONS;
+  },
+
+  /**
+   * Save or update reusable company locations for organization
+   */
+  async saveCompanyLocations(organizationId: string, locations: CompanyLocationConfig[]): Promise<void> {
+    try {
+      const orgRef = doc(db, 'organizations', organizationId);
+      await updateDoc(orgRef, {
+        companyLocations: locations,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (e) {
+      console.warn('Could not save company locations to Firestore:', e);
+    }
   },
 
   /**
@@ -412,6 +501,48 @@ export const quotationService = {
         quotationVersion: versionNum,
         previousQuotationId: input.previousQuotationId,
         isCurrentVersion: true,
+        quotationLocation: input.quotationLocation || 'COIMBATORE',
+        companyName: input.companyName || 'VIDEEP SOLAR SYSTEMS',
+        companyAddress: input.companyAddress || 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU',
+        companyGstin: input.companyGstin || '33AWHPJ4746N1Z6',
+        companyPan: input.companyPan || 'AWHPJ4746N',
+        contactPerson: input.contactPerson || 'BALRAVI',
+        contactDesignation: input.contactDesignation || 'Operations Head',
+        contactPhone: input.contactPhone || '99244010555',
+        secondaryPhone: input.secondaryPhone || '7010024251',
+        contactEmail: input.contactEmail || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM',
+        approvedBy: input.approvedBy || 'BALRAVI',
+        managingDirector: input.managingDirector || 'K JEYANTHI',
+        managingDirectorPhone: input.managingDirectorPhone || '7010128898',
+        bankAccountName: input.bankAccountName || DEFAULT_BANK_DETAILS.accountName,
+        bankAccountNumber: input.bankAccountNumber || DEFAULT_BANK_DETAILS.accountNumber,
+        bankName: input.bankName || DEFAULT_BANK_DETAILS.bankName,
+        bankIfscCode: input.bankIfscCode || DEFAULT_BANK_DETAILS.ifscCode,
+        bankBranch: input.bankBranch || DEFAULT_BANK_DETAILS.branch,
+        paymentTerms: input.paymentTerms,
+        deliveryTerms: input.deliveryTerms,
+        warrantyTerms: input.warrantyTerms,
+        validityDays: input.validityDays,
+        companyProfileSnapshot: input.companyProfileSnapshot || {
+          location: input.quotationLocation || 'COIMBATORE',
+          companyName: input.companyName || 'VIDEEP SOLAR SYSTEMS',
+          address: input.companyAddress || 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU',
+          contactPerson: input.contactPerson || 'BALRAVI',
+          phone: input.contactPhone || '99244010555',
+          secondaryPhone: input.secondaryPhone || '7010024251',
+          email: input.contactEmail || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM',
+          approvedBy: input.approvedBy || 'BALRAVI',
+          managingDirector: input.managingDirector || 'K JEYANTHI',
+          managingDirectorPhone: input.managingDirectorPhone || '7010128898',
+          gstin: input.companyGstin || '33AWHPJ4746N1Z6',
+          bankDetails: {
+            accountName: input.bankAccountName || DEFAULT_BANK_DETAILS.accountName,
+            accountNumber: input.bankAccountNumber || DEFAULT_BANK_DETAILS.accountNumber,
+            bankName: input.bankName || DEFAULT_BANK_DETAILS.bankName,
+            ifscCode: input.bankIfscCode || DEFAULT_BANK_DETAILS.ifscCode,
+            branch: input.bankBranch || DEFAULT_BANK_DETAILS.branch,
+          },
+        },
         plantSize: input.plantSize || '4.3 kW',
         solarType: input.solarType || 'On-Grid Subsidy Solar Power Plant',
         structureType: input.structureType || 'GI Mounting Structure',
@@ -542,6 +673,51 @@ export const quotationService = {
       grandTotal: calc.grandTotal,
       termsAndConditions: input.termsAndConditions || '',
       notes: input.notes,
+
+      // Configurable & Editable Company, Location & Bank details (Default: COIMBATORE original profile)
+      quotationLocation: input.quotationLocation || 'COIMBATORE',
+      companyName: input.companyName || 'VIDEEP SOLAR SYSTEMS',
+      companyAddress: input.companyAddress || 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU',
+      companyGstin: input.companyGstin || '33AWHPJ4746N1Z6',
+      companyPan: input.companyPan || 'AWHPJ4746N',
+      contactPerson: input.contactPerson || 'BALRAVI',
+      contactDesignation: input.contactDesignation || 'Operations Head',
+      contactPhone: input.contactPhone || '99244010555',
+      secondaryPhone: input.secondaryPhone || '7010024251',
+      contactEmail: input.contactEmail || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM',
+      approvedBy: input.approvedBy || 'BALRAVI',
+      managingDirector: input.managingDirector || 'K JEYANTHI',
+      managingDirectorPhone: input.managingDirectorPhone || '7010128898',
+      bankAccountName: input.bankAccountName || DEFAULT_BANK_DETAILS.accountName,
+      bankAccountNumber: input.bankAccountNumber || DEFAULT_BANK_DETAILS.accountNumber,
+      bankName: input.bankName || DEFAULT_BANK_DETAILS.bankName,
+      bankIfscCode: input.bankIfscCode || DEFAULT_BANK_DETAILS.ifscCode,
+      bankBranch: input.bankBranch || DEFAULT_BANK_DETAILS.branch,
+      paymentTerms: input.paymentTerms,
+      deliveryTerms: input.deliveryTerms,
+      warrantyTerms: input.warrantyTerms,
+      validityDays: input.validityDays,
+      companyProfileSnapshot: input.companyProfileSnapshot || {
+        location: input.quotationLocation || 'COIMBATORE',
+        companyName: input.companyName || 'VIDEEP SOLAR SYSTEMS',
+        address: input.companyAddress || 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU',
+        contactPerson: input.contactPerson || 'BALRAVI',
+        phone: input.contactPhone || '99244010555',
+        secondaryPhone: input.secondaryPhone || '7010024251',
+        email: input.contactEmail || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM',
+        approvedBy: input.approvedBy || 'BALRAVI',
+        managingDirector: input.managingDirector || 'K JEYANTHI',
+        managingDirectorPhone: input.managingDirectorPhone || '7010128898',
+        gstin: input.companyGstin || '33AWHPJ4746N1Z6',
+        bankDetails: {
+          accountName: input.bankAccountName || DEFAULT_BANK_DETAILS.accountName,
+          accountNumber: input.bankAccountNumber || DEFAULT_BANK_DETAILS.accountNumber,
+          bankName: input.bankName || DEFAULT_BANK_DETAILS.bankName,
+          ifscCode: input.bankIfscCode || DEFAULT_BANK_DETAILS.ifscCode,
+          branch: input.bankBranch || DEFAULT_BANK_DETAILS.branch,
+        },
+      },
+
       status: qStatus,
       adminApprovalStatus: initApprovalStatus,
       customerAcceptanceStatus: 'AWAITING_CUSTOMER_RESPONSE',
@@ -830,6 +1006,30 @@ export const quotationService = {
       notes: updates.notes !== undefined ? updates.notes : `Revision v${nextVersion} of #${prev.quotationNumber}`,
       version: nextVersion,
       previousQuotationId: prev.id,
+      quotationLocation: updates.quotationLocation || prev.quotationLocation,
+      companyName: updates.companyName || prev.companyName,
+      companyAddress: updates.companyAddress || prev.companyAddress,
+      companyGstin: updates.companyGstin || prev.companyGstin,
+      companyPan: updates.companyPan || prev.companyPan,
+      contactPerson: updates.contactPerson || prev.contactPerson,
+      contactDesignation: updates.contactDesignation || prev.contactDesignation,
+      contactPhone: updates.contactPhone || prev.contactPhone,
+      secondaryPhone: updates.secondaryPhone || (prev as any).secondaryPhone,
+      contactEmail: updates.contactEmail || prev.contactEmail,
+      approvedBy: updates.approvedBy || (prev as any).approvedBy,
+      managingDirector: updates.managingDirector || (prev as any).managingDirector,
+      managingDirectorPhone: updates.managingDirectorPhone || (prev as any).managingDirectorPhone,
+      bankAccountName: updates.bankAccountName || prev.bankAccountName,
+      bankAccountNumber: updates.bankAccountNumber || prev.bankAccountNumber,
+      bankName: updates.bankName || prev.bankName,
+      bankIfscCode: updates.bankIfscCode || prev.bankIfscCode,
+      bankBranch: updates.bankBranch || prev.bankBranch,
+      paymentTerms: updates.paymentTerms || prev.paymentTerms,
+      deliveryTerms: updates.deliveryTerms || prev.deliveryTerms,
+      warrantyTerms: updates.warrantyTerms || prev.warrantyTerms,
+      validityDays: updates.validityDays || prev.validityDays,
+      companyProfileSnapshot: updates.companyProfileSnapshot || (prev as any).companyProfileSnapshot,
+      page3ProductDetails: updates.page3ProductDetails || prev.page3ProductDetails,
     }, user);
 
     // Mark prior version as superseded

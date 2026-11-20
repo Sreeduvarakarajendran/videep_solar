@@ -18,7 +18,8 @@ import { doc, getDoc, collection, getDocs, query, where } from 'firebase/firesto
 import { db } from '../../../src/config/firebase';
 import { DEFAULT_ORGANIZATION_ID } from '../../../src/config/constants';
 import { Lead, Product, Quotation, Page3ProductDetails } from '../../../src/types';
-import { quotationService, CalculationInputItem, QuotationCalculationResult } from '../../../src/services/quotationService';
+import { quotationService, CalculationInputItem, QuotationCalculationResult, SubmitQuotationOptions } from '../../../src/services/quotationService';
+import { DEFAULT_COMPANY_INFO, DEFAULT_COMPANY_LOCATIONS } from '../../../src/config/companyConfig';
 import { approvalService } from '../../../src/services/approvalService';
 import { inventoryService } from '../../../src/services/inventoryService';
 import { useAuthStore } from '../../../src/stores/useAuthStore';
@@ -67,6 +68,58 @@ export default function PrepareQuotationScreen() {
   const [bosRate, setBosRate] = useState('35000');
   const [discountPercent, setDiscountPercent] = useState('0');
   const [revisionNotes, setRevisionNotes] = useState('');
+
+  // Location & Company Profile State
+  const [quotationLocation, setQuotationLocation] = useState('COIMBATORE');
+  const [companyName, setCompanyName] = useState('VIDEEP SOLAR SYSTEMS');
+  const [companyAddress, setCompanyAddress] = useState('SARAVANAMPATTI, COIMBATORE, TAMIL NADU');
+  const [companyGstin, setCompanyGstin] = useState('33AWHPJ4746N1Z6');
+  const [companyPan, setCompanyPan] = useState('AWHPJ4746N');
+  const [contactPerson, setContactPerson] = useState('BALRAVI');
+  const [contactDesignation, setContactDesignation] = useState('Operations Head');
+  const [contactPhone, setContactPhone] = useState('99244010555');
+  const [secondaryPhone, setSecondaryPhone] = useState('7010024251');
+  const [contactEmail, setContactEmail] = useState('BALRAVI.OPERATIONS@VIDEEPSOLAR.COM');
+  const [approvedBy, setApprovedBy] = useState('BALRAVI');
+  const [managingDirector, setManagingDirector] = useState('K JEYANTHI');
+  const [managingDirectorPhone, setManagingDirectorPhone] = useState('7010128898');
+  const [locationWarning, setLocationWarning] = useState<string | null>(null);
+
+  // Bank Details State (SARAVANAMPATTI, COIMBATORE branch preserved independently)
+  const [bankAccountName, setBankAccountName] = useState('VIDEEP SOLAR SYSTEMS');
+  const [bankAccountNumber, setBankAccountNumber] = useState('1748010000000750');
+  const [bankName, setBankName] = useState('KARUR VYSYA BANK');
+  const [bankIfscCode, setBankIfscCode] = useState('KVBL0001748');
+  const [bankBranch, setBankBranch] = useState('SARAVANAMPATTI, COIMBATORE');
+
+  // Commercial Terms State
+  const [paymentTerms, setPaymentTerms] = useState('20% Advance, 70% Prior to Material Dispatch, 10% Post Net-Metering');
+  const [deliveryTerms, setDeliveryTerms] = useState('Within 2-3 weeks from receipt of advance and site clearance');
+  const [warrantyTerms, setWarrantyTerms] = useState('25-Year Linear Power Warranty on Modules, 5-Year Replacement Warranty on Inverter');
+  const [validityDays, setValidityDays] = useState('15');
+
+  const handleSelectLocation = (locName: string) => {
+    setQuotationLocation(locName);
+    const matched = DEFAULT_COMPANY_LOCATIONS.find(
+      l => l.name.toLowerCase() === locName.toLowerCase() || l.label.toLowerCase() === locName.toLowerCase()
+    );
+    if (matched) {
+      setLocationWarning(null);
+      setCompanyAddress(matched.address);
+      if (matched.phone) setContactPhone(matched.phone);
+      if (matched.secondaryPhone !== undefined) setSecondaryPhone(matched.secondaryPhone || '');
+      if (matched.email) setContactEmail(matched.email);
+      if (matched.contactPerson) setContactPerson(matched.contactPerson);
+      if (matched.designation) setContactDesignation(matched.designation);
+      if (matched.gstin) setCompanyGstin(matched.gstin);
+      if (matched.approvedBy) setApprovedBy(matched.approvedBy);
+      if (matched.managingDirector) setManagingDirector(matched.managingDirector);
+      if (matched.managingDirectorPhone) setManagingDirectorPhone(matched.managingDirectorPhone);
+    } else {
+      setLocationWarning(`Configuration Warning: Location "${locName}" has no pre-configured company profile. Using default corporate address.`);
+      setCompanyAddress(`VIDEEP SOLAR SYSTEMS, ${locName.toUpperCase()}, TAMIL NADU`);
+    }
+  };
 
   // Page 3 Product Details State (Solar Modules & Inverter)
   const [moduleBrand, setModuleBrand] = useState('Adani / Waaree / Vikram');
@@ -248,6 +301,28 @@ export default function PrepareQuotationScreen() {
           if (q.accessories) setQtyAccessories(q.accessories);
           if (q.earthing) setQtyEarthing(q.earthing);
         }
+        if (quoteData.quotationLocation) setQuotationLocation(quoteData.quotationLocation);
+        if (quoteData.companyName) setCompanyName(quoteData.companyName);
+        if (quoteData.companyAddress) setCompanyAddress(quoteData.companyAddress);
+        if (quoteData.companyGstin) setCompanyGstin(quoteData.companyGstin);
+        if (quoteData.companyPan) setCompanyPan(quoteData.companyPan);
+        if (quoteData.contactPerson) setContactPerson(quoteData.contactPerson);
+        if (quoteData.contactDesignation) setContactDesignation(quoteData.contactDesignation);
+        if (quoteData.contactPhone) setContactPhone(quoteData.contactPhone);
+        if (quoteData.secondaryPhone !== undefined) setSecondaryPhone(quoteData.secondaryPhone);
+        if (quoteData.contactEmail) setContactEmail(quoteData.contactEmail);
+        if (quoteData.approvedBy) setApprovedBy(quoteData.approvedBy);
+        if (quoteData.managingDirector) setManagingDirector(quoteData.managingDirector);
+        if (quoteData.managingDirectorPhone) setManagingDirectorPhone(quoteData.managingDirectorPhone);
+        if (quoteData.bankAccountName) setBankAccountName(quoteData.bankAccountName);
+        if (quoteData.bankAccountNumber) setBankAccountNumber(quoteData.bankAccountNumber);
+        if (quoteData.bankName) setBankName(quoteData.bankName);
+        if (quoteData.bankIfscCode) setBankIfscCode(quoteData.bankIfscCode);
+        if (quoteData.bankBranch) setBankBranch(quoteData.bankBranch);
+        if (quoteData.paymentTerms) setPaymentTerms(quoteData.paymentTerms);
+        if (quoteData.deliveryTerms) setDeliveryTerms(quoteData.deliveryTerms);
+        if (quoteData.warrantyTerms) setWarrantyTerms(quoteData.warrantyTerms);
+        if (quoteData.validityDays) setValidityDays(String(quoteData.validityDays));
       }
     } catch (err) {
       console.error('Error in loadLeadAndQuoteData:', err);
@@ -334,6 +409,55 @@ export default function PrepareQuotationScreen() {
       // 2. Submit or update quotation
       let quote: Quotation;
       const p3Details = compilePage3ProductDetails();
+      const quoteOptions: SubmitQuotationOptions = {
+        saveAsDraft,
+        page3ProductDetails: p3Details,
+        quotationLocation,
+        companyName,
+        companyAddress,
+        companyGstin,
+        companyPan,
+        contactPerson,
+        contactDesignation,
+        contactPhone,
+        secondaryPhone,
+        contactEmail,
+        approvedBy,
+        managingDirector,
+        managingDirectorPhone,
+        bankAccountName,
+        bankAccountNumber,
+        bankName,
+        bankIfscCode,
+        bankBranch,
+        paymentTerms,
+        deliveryTerms,
+        warrantyTerms,
+        validityDays: parseInt(validityDays) || 15,
+        companyProfileSnapshot: {
+          location: quotationLocation,
+          companyName,
+          companyAddress,
+          companyGstin,
+          companyPan,
+          contactPerson,
+          contactDesignation,
+          contactPhone,
+          secondaryPhone,
+          contactEmail,
+          approvedBy,
+          managingDirector,
+          managingDirectorPhone,
+          bankDetails: {
+            accountName: bankAccountName,
+            accountNumber: bankAccountNumber,
+            bankName,
+            ifscCode: bankIfscCode,
+            branch: bankBranch,
+          },
+        },
+      };
+
       if (existingQuote) {
         quote = await quotationService.updateQuotationWithNewVersion(
           existingQuote,
@@ -344,7 +468,7 @@ export default function PrepareQuotationScreen() {
             role: profile?.role,
           },
           revisionNotes.trim() || 'Sales quotation revision after admin review',
-          { page3ProductDetails: p3Details }
+          quoteOptions
         );
       } else {
         quote = await quotationService.submitQuotationForApproval(
@@ -355,7 +479,7 @@ export default function PrepareQuotationScreen() {
             name: profile?.name || 'Sales Executive',
             role: profile?.role,
           },
-          { saveAsDraft, page3ProductDetails: p3Details }
+          quoteOptions
         );
       }
 
@@ -397,20 +521,69 @@ export default function PrepareQuotationScreen() {
     try {
       let quote: Quotation;
       const p3Details = compilePage3ProductDetails();
+      const quoteOptions: SubmitQuotationOptions = {
+        saveAsDraft: false,
+        page3ProductDetails: p3Details,
+        quotationLocation,
+        companyName,
+        companyAddress,
+        companyGstin,
+        companyPan,
+        contactPerson,
+        contactDesignation,
+        contactPhone,
+        secondaryPhone,
+        contactEmail,
+        approvedBy,
+        managingDirector,
+        managingDirectorPhone,
+        bankAccountName,
+        bankAccountNumber,
+        bankName,
+        bankIfscCode,
+        bankBranch,
+        paymentTerms,
+        deliveryTerms,
+        warrantyTerms,
+        validityDays: parseInt(validityDays) || 15,
+        companyProfileSnapshot: {
+          location: quotationLocation,
+          companyName,
+          companyAddress,
+          companyGstin,
+          companyPan,
+          contactPerson,
+          contactDesignation,
+          contactPhone,
+          secondaryPhone,
+          contactEmail,
+          approvedBy,
+          managingDirector,
+          managingDirectorPhone,
+          bankDetails: {
+            accountName: bankAccountName,
+            accountNumber: bankAccountNumber,
+            bankName,
+            ifscCode: bankIfscCode,
+            branch: bankBranch,
+          },
+        },
+      };
+
       if (existingQuote) {
         quote = await quotationService.updateQuotationWithNewVersion(
           existingQuote,
           calculation,
           { uid: user?.uid || 'admin', name: profile?.name || 'Administrator' },
           revisionNotes.trim() || 'Admin pricing update',
-          { page3ProductDetails: p3Details }
+          quoteOptions
         );
       } else {
         quote = await quotationService.submitQuotationForApproval(
           lead,
           calculation,
           { uid: user?.uid || 'admin', name: profile?.name || 'Administrator' },
-          { page3ProductDetails: p3Details }
+          quoteOptions
         );
       }
 
@@ -468,6 +641,50 @@ export default function PrepareQuotationScreen() {
       structureType: lead.siteSurveyChecklist?.structureType || 'GI Mounting Structure',
       solarType: 'On-Grid Subsidy Solar Power Plant',
       phase: lead.salesOrderForm?.ebSanctionedLoadAndPhase || (lead.siteSurveyChecklist?.existingEbPhase ? `${lead.siteSurveyChecklist.existingEbPhase} Phase` : '3 Phase, 10 KW'),
+      quotationLocation,
+      companyName,
+      companyAddress,
+      companyGstin,
+      companyPan,
+      contactPerson,
+      contactDesignation,
+      contactPhone,
+      secondaryPhone,
+      contactEmail,
+      approvedBy,
+      managingDirector,
+      managingDirectorPhone,
+      bankAccountName,
+      bankAccountNumber,
+      bankName,
+      bankIfscCode,
+      bankBranch,
+      paymentTerms,
+      deliveryTerms,
+      warrantyTerms,
+      validityDays: parseInt(validityDays) || 15,
+      companyProfileSnapshot: {
+        location: quotationLocation,
+        companyName,
+        companyAddress,
+        companyGstin,
+        companyPan,
+        contactPerson,
+        contactDesignation,
+        contactPhone,
+        secondaryPhone,
+        contactEmail,
+        approvedBy,
+        managingDirector,
+        managingDirectorPhone,
+        bankDetails: {
+          accountName: bankAccountName,
+          accountNumber: bankAccountNumber,
+          bankName,
+          ifscCode: bankIfscCode,
+          branch: bankBranch,
+        },
+      },
       status: existingQuote ? 'CHANGES_REQUESTED' : 'DRAFT',
       adminApprovalStatus: 'PENDING',
       items: calculation.items,
@@ -696,6 +913,259 @@ export default function PrepareQuotationScreen() {
             )}
           </View>
         )}
+
+        {/* Quotation Location & Company Profile Card */}
+        <Card>
+          <Text style={[styles.sectionHeader, { color: '#263238', fontWeight: '800' }]}>
+            Quotation Location & Company Profile
+          </Text>
+          <Text style={[styles.sectionSubHeader, { color: '#53616B' }]}>
+            Select or customize the company location and official contact person rendered on the quotation.
+          </Text>
+
+          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.brand.navy900, marginBottom: 6 }}>
+            Quick Select Location:
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+            {DEFAULT_COMPANY_LOCATIONS.map((loc) => {
+              const isSelected = quotationLocation.toUpperCase() === loc.name.toUpperCase();
+              return (
+                <TouchableOpacity
+                  key={loc.id}
+                  onPress={() => handleSelectLocation(loc.name)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 20,
+                    backgroundColor: isSelected ? colors.brand.amber600 : '#F1F5F9',
+                    borderWidth: 1,
+                    borderColor: isSelected ? colors.brand.amber700 : '#CBD5E1',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: isSelected ? '700' : '600',
+                      color: isSelected ? '#FFFFFF' : '#334155',
+                    }}
+                  >
+                    {loc.name} {loc.isDefault ? '★ (Default)' : ''}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {locationWarning && (
+            <View style={{ backgroundColor: '#FEF3C7', padding: 10, borderRadius: 8, marginBottom: 12, borderWidth: 1, borderColor: '#F59E0B', flexDirection: 'row', alignItems: 'center' }}>
+              <AlertTriangle size={15} color="#D97706" style={{ marginRight: 6 }} />
+              <Text style={{ fontSize: 12, fontWeight: '600', color: '#92400E', flex: 1 }}>{locationWarning}</Text>
+            </View>
+          )}
+
+          <TextInput
+            label="Quotation Location (City / Region)"
+            value={quotationLocation}
+            onChangeText={setQuotationLocation}
+            placeholder="e.g. COIMBATORE"
+          />
+
+          <TextInput
+            label="Company Name"
+            value={companyName}
+            onChangeText={setCompanyName}
+            placeholder="VIDEEP SOLAR SYSTEMS"
+          />
+
+          <TextInput
+            label="Company Address"
+            value={companyAddress}
+            onChangeText={setCompanyAddress}
+            placeholder="Address for this quotation location"
+            multiline
+            numberOfLines={2}
+          />
+
+          <View style={styles.row}>
+            <TextInput
+              label="GSTIN"
+              value={companyGstin}
+              onChangeText={setCompanyGstin}
+              placeholder="33AWHPJ4746N1Z6"
+              containerStyle={{ flex: 1 }}
+            />
+            <TextInput
+              label="PAN"
+              value={companyPan}
+              onChangeText={setCompanyPan}
+              placeholder="AWHPJ4746N"
+              containerStyle={{ flex: 1, marginLeft: 10 }}
+            />
+          </View>
+
+          <View style={styles.row}>
+            <TextInput
+              label="Contact Person"
+              value={contactPerson}
+              onChangeText={setContactPerson}
+              placeholder="BALRAVI"
+              containerStyle={{ flex: 1 }}
+            />
+            <TextInput
+              label="Designation"
+              value={contactDesignation}
+              onChangeText={setContactDesignation}
+              placeholder="Operations Head"
+              containerStyle={{ flex: 1, marginLeft: 10 }}
+            />
+          </View>
+
+          <View style={styles.row}>
+            <TextInput
+              label="Primary Contact Number"
+              value={contactPhone}
+              onChangeText={setContactPhone}
+              placeholder="99244010555"
+              keyboardType="phone-pad"
+              containerStyle={{ flex: 1 }}
+            />
+            <TextInput
+              label="Secondary Contact Number"
+              value={secondaryPhone}
+              onChangeText={setSecondaryPhone}
+              placeholder="7010024251"
+              keyboardType="phone-pad"
+              containerStyle={{ flex: 1, marginLeft: 10 }}
+            />
+          </View>
+
+          <View style={styles.row}>
+            <TextInput
+              label="Email Address"
+              value={contactEmail}
+              onChangeText={setContactEmail}
+              placeholder="BALRAVI.OPERATIONS@VIDEEPSOLAR.COM"
+              keyboardType="email-address"
+              containerStyle={{ flex: 1 }}
+            />
+            <TextInput
+              label="Approved By (Signatory)"
+              value={approvedBy}
+              onChangeText={setApprovedBy}
+              placeholder="BALRAVI"
+              containerStyle={{ flex: 1, marginLeft: 10 }}
+            />
+          </View>
+
+          <View style={styles.row}>
+            <TextInput
+              label="Managing Director"
+              value={managingDirector}
+              onChangeText={setManagingDirector}
+              placeholder="K JEYANTHI"
+              containerStyle={{ flex: 1 }}
+            />
+            <TextInput
+              label="MD Contact Number"
+              value={managingDirectorPhone}
+              onChangeText={setManagingDirectorPhone}
+              placeholder="7010128898"
+              keyboardType="phone-pad"
+              containerStyle={{ flex: 1, marginLeft: 10 }}
+            />
+          </View>
+        </Card>
+
+        {/* Company Bank Details Card */}
+        <Card>
+          <Text style={[styles.sectionHeader, { color: '#14532D', fontWeight: '800' }]}>
+            Company Bank Details (Page 5)
+          </Text>
+          <Text style={[styles.sectionSubHeader, { color: '#53616B' }]}>
+            Official bank account for customer payments. Bank branch is Saravanampatti, Coimbatore.
+          </Text>
+
+          <TextInput
+            label="Account Name"
+            value={bankAccountName}
+            onChangeText={setBankAccountName}
+            placeholder="VIDEEP SOLAR SYSTEMS"
+          />
+
+          <TextInput
+            label="Account Number"
+            value={bankAccountNumber}
+            onChangeText={setBankAccountNumber}
+            placeholder="1748010000000750"
+            keyboardType="numeric"
+          />
+
+          <View style={styles.row}>
+            <TextInput
+              label="Bank Name"
+              value={bankName}
+              onChangeText={setBankName}
+              placeholder="KARUR VYSYA BANK"
+              containerStyle={{ flex: 1 }}
+            />
+            <TextInput
+              label="IFSC Code"
+              value={bankIfscCode}
+              onChangeText={setBankIfscCode}
+              placeholder="KVBL0001748"
+              containerStyle={{ flex: 1, marginLeft: 10 }}
+            />
+          </View>
+
+          <TextInput
+            label="Bank Branch"
+            value={bankBranch}
+            onChangeText={setBankBranch}
+            placeholder="SARAVANAMPATTI, COIMBATORE"
+          />
+          <Text style={{ fontSize: 11, color: '#64748B', fontStyle: 'italic', marginTop: -4 }}>
+            * Note: Bank branch is fixed to Saravanampatti, Coimbatore even when quotation location changes.
+          </Text>
+        </Card>
+
+        {/* Commercial Terms & Validity Card */}
+        <Card>
+          <Text style={styles.sectionHeader}>Commercial Terms & Validity</Text>
+          <Text style={styles.sectionSubHeader}>
+            Customize terms and conditions applicable to this quotation before generation.
+          </Text>
+
+          <TextInput
+            label="Quotation Validity (Days)"
+            value={validityDays}
+            onChangeText={setValidityDays}
+            placeholder="15"
+            keyboardType="numeric"
+          />
+
+          <TextInput
+            label="Payment Terms"
+            value={paymentTerms}
+            onChangeText={setPaymentTerms}
+            placeholder="e.g. 20% Advance, 70% Prior to Dispatch, 10% Post Net-Metering"
+            multiline
+            numberOfLines={2}
+          />
+
+          <TextInput
+            label="Delivery Terms"
+            value={deliveryTerms}
+            onChangeText={setDeliveryTerms}
+            placeholder="e.g. Within 2-3 weeks from receipt of advance and site clearance"
+          />
+
+          <TextInput
+            label="Warranty Terms"
+            value={warrantyTerms}
+            onChangeText={setWarrantyTerms}
+            placeholder="e.g. 25-Year Linear Power Warranty on Modules, 5-Year on Inverter"
+          />
+        </Card>
 
         {/* BOM Configuration Controls */}
         <Card>

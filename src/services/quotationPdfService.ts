@@ -228,12 +228,35 @@ export async function generateQuotationPDF(
   const totalSubsidy = nationalSubsidy + stateSubsidy;
   const netCost = quotation.netCost !== undefined ? quotation.netCost : Math.max(0, grandTotal - totalSubsidy);
 
-  // Company details (matching QuotationPDFDocument.tsx exactly)
-  const company = {
-    address: 'Videep Solar Systems, Coimbatore, Tamil Nadu',
-    phone: '+91 94422 12345',
-    email: 'info@videepsolar.com',
-  };
+  // Dynamic Company, Contact, Location & Bank details
+  const quotationLocation = quotation.quotationLocation || 'COIMBATORE';
+  const companyName = quotation.companyName || _template?.companyInfo?.name || 'VIDEEP SOLAR SYSTEMS';
+  const companyAddress = quotation.companyAddress || _template?.companyInfo?.address || 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU';
+  const companyGstin = quotation.companyGstin || _template?.companyInfo?.gstin || '33AWHPJ4746N1Z6';
+  const contactPerson = quotation.contactPerson || 'BALRAVI';
+  const contactDesignation = quotation.contactDesignation || 'Operations';
+  const contactPhone = quotation.contactPhone || _template?.companyInfo?.phone || '99244010555';
+  const secondaryPhone = quotation.secondaryPhone || '7010024251';
+  const contactEmail = quotation.contactEmail || _template?.companyInfo?.email || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM';
+  const approvedBy = quotation.approvedBy || 'BALRAVI';
+  const managingDirector = quotation.managingDirector || 'K JEYANTHI';
+  const managingDirectorPhone = quotation.managingDirectorPhone || '7010128898';
+
+  const bankAccountName = quotation.bankAccountName || _template?.companyInfo?.bankDetails?.accountName || 'VIDEEP SOLAR SYSTEMS';
+  const bankAccountNumber = quotation.bankAccountNumber || _template?.companyInfo?.bankDetails?.accountNumber || '1748010000000750';
+  const bankName = quotation.bankName || _template?.companyInfo?.bankDetails?.bankName || 'KARUR VYSYA BANK';
+  const bankIfscCode = quotation.bankIfscCode || _template?.companyInfo?.bankDetails?.ifscCode || 'KVBL0001748';
+  const bankBranch = quotation.bankBranch || _template?.companyInfo?.bankDetails?.branch || 'SARAVANAMPATTI, COIMBATORE';
+
+  const normPhone = (contactPhone || '').replace(/\D/g, '');
+  const isCoimbatorePhone = !normPhone || normPhone.endsWith('99244010555') || normPhone === '99244010555';
+
+  const isDefaultCoimbatore = (quotationLocation.toUpperCase() === 'COIMBATORE') &&
+    bankAccountNumber === '1748010000000750' &&
+    bankIfscCode === 'KVBL0001748' &&
+    bankName === 'KARUR VYSYA BANK' &&
+    companyGstin === '33AWHPJ4746N1Z6' &&
+    isCoimbatorePhone;
 
   // BOM quantities & Page 3 product specifications
   const p3 = quotation.page3ProductDetails;
@@ -443,20 +466,25 @@ export async function generateQuotationPDF(
   const maxCompW = W * 0.31;
   ctx.textAlign = 'left';
 
+  // Crisp white backing
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(compX - 6, H * 0.880, maxCompW + 12, H * 0.082);
+
   // Address: top: 88.3%, h: 2.3%
   ctx.font = `600 18px ${fontSans}`;
   ctx.fillStyle = '#0f172a';
-  drawTruncatedText(ctx, company.address, compX, H * (0.883 + 0.023 / 2), maxCompW);
+  drawTruncatedText(ctx, companyAddress, compX, H * (0.883 + 0.023 / 2), maxCompW);
 
-  // Phone: top: 91.0%, h: 2.3%
-  ctx.font = `600 18px ${fontSans}`;
+  // Contact Person & Phone: top: 91.0%, h: 2.3%
+  ctx.font = `bold 18px ${fontSans}`;
   ctx.fillStyle = '#0f172a';
-  drawTruncatedText(ctx, company.phone, compX, H * (0.910 + 0.023 / 2), maxCompW);
+  const contactLine = contactPerson ? `${contactPerson} (${contactDesignation}): ${contactPhone}` : contactPhone;
+  drawTruncatedText(ctx, contactLine, compX, H * (0.910 + 0.023 / 2), maxCompW);
 
   // Email: top: 93.7%, h: 2.3%
   ctx.font = `500 18px ${fontSans}`;
   ctx.fillStyle = '#0f172a';
-  drawTruncatedText(ctx, company.email, compX, H * (0.937 + 0.023 / 2), maxCompW);
+  drawTruncatedText(ctx, contactEmail, compX, H * (0.937 + 0.023 / 2), maxCompW);
 
   // Store Page 1 JPEG
   pagesData.push({
@@ -490,51 +518,10 @@ export async function generateQuotationPDF(
   ctx.fillStyle = '#FFE600'; // Amber-gold
   ctx.fillText(cleanCapacity, W * 0.628, H * (0.1133 + 0.0264 / 2));
 
-  // Custom Product Specifications Overlays for Modules & Inverter if specified
-  if (p3?.solarModules) {
-    const modTop = H * 0.2021;
-    const modH = H * 0.0762;
-    const modLeft = W * 0.175;
-    const modW = W * 0.68;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-    ctx.fillRect(modLeft, modTop, modW, modH);
-
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.font = `bold 20px ${fontSans}`;
-    ctx.fillStyle = '#0f172a';
-    const title = `${p3.solarModules.productName || 'Solar Modules'} ${p3.solarModules.brand ? `(${p3.solarModules.brand})` : ''}`;
-    drawTruncatedText(ctx, title, modLeft + 12, modTop + 10, modW - 24);
-
-    ctx.font = `500 17px ${fontSans}`;
-    ctx.fillStyle = '#334155';
-    const sub = p3.solarModules.specifications || `${p3.solarModules.brand || ''} - ${p3.solarModules.model || ''} ${p3.solarModules.wattage || ''}`.trim();
-    drawTruncatedText(ctx, sub, modLeft + 12, modTop + 36, modW - 24);
-  }
-
-  if (p3?.solarInverter) {
-    const invTop = H * 0.2812;
-    const invH = H * 0.0654;
-    const invLeft = W * 0.175;
-    const invW = W * 0.68;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-    ctx.fillRect(invLeft, invTop, invW, invH);
-
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.font = `bold 20px ${fontSans}`;
-    ctx.fillStyle = '#0f172a';
-    const title = `${p3.solarInverter.productName || 'Solar Inverter'} ${p3.solarInverter.brand ? `(${p3.solarInverter.brand})` : ''}`;
-    drawTruncatedText(ctx, title, invLeft + 12, invTop + 8, invW - 24);
-
-    ctx.font = `500 17px ${fontSans}`;
-    ctx.fillStyle = '#334155';
-    const sub = p3.solarInverter.specifications || `${p3.solarInverter.brand || ''} - ${p3.solarInverter.capacity || ''} ${p3.solarInverter.model || ''}`.trim();
-    drawTruncatedText(ctx, sub, invLeft + 12, invTop + 32, invW - 24);
-  }
-
   // Dynamic Quantity Overlays (All 10 rows with 100% identical Open Sans font, size, weight, and center alignment)
-  ctx.font = `600 22px ${fontSans}`;
+  // Master template page3.jpg pre-prints official product names, specifications, brand logos, and photos.
+  // We strictly overlay dynamic quantities in Column 5 (QTY) without obscuring the artwork.
+  ctx.font = `bold 22px ${fontSans}`;
   ctx.fillStyle = '#0f172a';
   const qtyColX = W * 0.926; // Center of QTY column (87.83% + 9.53%/2)
 
@@ -577,6 +564,111 @@ export async function generateQuotationPDF(
   // ---------------------------------------------------------------------------
   ctx.clearRect(0, 0, W, H);
   ctx.drawImage(img5, 0, 0, W, H);
+
+  // When default Coimbatore is selected and unmodified, DO NOT draw white rectangles over the template.
+  // The template page5.jpg already has crisp pre-printed Coimbatore bank details, Balravi & K Jeyanthi contacts, and QR code.
+  if (!isDefaultCoimbatore) {
+    // Only overlay bank details if they were modified from default
+    if (bankAccountNumber !== '1748010000000750' || bankIfscCode !== 'KVBL0001748' || bankName !== 'KARUR VYSYA BANK') {
+      const bankX = W * 0.365;
+      const bankMaxW = W * 0.58;
+      const bankRowBgX = W * 0.355;
+      const bankRowBgW = W * 0.60;
+
+      const bankRows: Array<{ yTop: number; h: number; value: string }> = [
+        { yTop: H * 0.285, h: H * 0.042, value: bankAccountName },
+        { yTop: H * 0.329, h: H * 0.042, value: bankAccountNumber },
+        { yTop: H * 0.373, h: H * 0.042, value: bankIfscCode },
+        { yTop: H * 0.417, h: H * 0.042, value: bankName },
+        { yTop: H * 0.461, h: H * 0.044, value: bankBranch },
+      ];
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold 24px ${fontSans}`;
+      ctx.fillStyle = '#002244';
+
+      for (const b of bankRows) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(bankRowBgX, b.yTop, bankRowBgW, b.h);
+        ctx.fillStyle = '#002244';
+        drawTruncatedText(ctx, b.value, bankX, b.yTop + b.h / 2, bankMaxW);
+      }
+    }
+
+    // Dynamic Contact No Box (Aligned with the two telephone icons)
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(W * 0.105, H * 0.564, W * 0.350, H * 0.070);
+    ctx.fillStyle = '#002244';
+    ctx.font = `bold 22px ${fontSans}`;
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, contactPhone, W * 0.115, H * 0.585, W * 0.33);
+    ctx.fillStyle = '#334155';
+    ctx.font = `600 18px ${fontSans}`;
+    const subContact = secondaryPhone || (contactPerson ? `${contactPerson} (${contactDesignation})` : '');
+    drawTruncatedText(ctx, subContact, W * 0.115, H * 0.615, W * 0.33);
+
+    // Dynamic Mail ID Box
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(W * 0.105, H * 0.670, W * 0.350, H * 0.055);
+    ctx.fillStyle = '#002244';
+    ctx.font = `bold 19px ${fontSans}`;
+    drawTruncatedText(ctx, contactEmail, W * 0.115, H * 0.697, W * 0.33);
+
+    // Dynamic Approved By Box if not default Balravi
+    if (approvedBy && approvedBy.toUpperCase() !== 'BALRAVI') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(W * 0.540, H * 0.560, W * 0.200, H * 0.035);
+      ctx.fillStyle = '#002244';
+      ctx.font = `bold 20px ${fontSans}`;
+      ctx.textBaseline = 'middle';
+      drawTruncatedText(ctx, approvedBy, W * 0.545, H * (0.560 + 0.035 / 2), W * 0.190);
+    }
+
+    // Dynamic Managing Director if not default K Jeyanthi
+    if (managingDirector && managingDirector.toUpperCase() !== 'K JEYANTHI') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(W * 0.540, H * 0.648, W * 0.200, H * 0.035);
+      ctx.fillStyle = '#002244';
+      ctx.font = `bold 20px ${fontSans}`;
+      ctx.textBaseline = 'middle';
+      drawTruncatedText(ctx, managingDirector, W * 0.545, H * (0.648 + 0.035 / 2), W * 0.190);
+    }
+
+    // Dynamic MD Contact Number if not default 7010128898
+    const normMdPhone = (managingDirectorPhone || '').replace(/\D/g, '');
+    if (normMdPhone && normMdPhone !== '7010128898') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(W * 0.540, H * 0.685, W * 0.200, H * 0.030);
+      ctx.fillStyle = '#002244';
+      ctx.font = `bold 18px ${fontSans}`;
+      ctx.textBaseline = 'middle';
+      drawTruncatedText(ctx, managingDirectorPhone, W * 0.545, H * (0.685 + 0.030 / 2), W * 0.190);
+    }
+
+    // Dynamic Location Pill (VIDEEP SOLAR SYSTEMS {LOCATION})
+    if (quotationLocation.toUpperCase() !== 'COIMBATORE') {
+      ctx.fillStyle = '#F6FAF0';
+      ctx.fillRect(W * 0.135, H * 0.752, W * 0.345, H * 0.068);
+      ctx.fillStyle = '#002244';
+      ctx.font = `bold 20px ${fontSans}`;
+      drawTruncatedText(ctx, companyName, W * 0.145, H * 0.772, W * 0.32);
+      ctx.font = `900 23px ${fontSans}`;
+      drawTruncatedText(ctx, quotationLocation.toUpperCase(), W * 0.145, H * 0.802, W * 0.32);
+    }
+
+    // Dynamic GST Pill (GST NO {GSTIN})
+    if (companyGstin !== '33AWHPJ4746N1Z6') {
+      ctx.fillStyle = '#F6FAF0';
+      ctx.fillRect(W * 0.645, H * 0.752, W * 0.305, H * 0.068);
+      ctx.fillStyle = '#002244';
+      ctx.font = `bold 18px ${fontSans}`;
+      drawTruncatedText(ctx, 'GST NO', W * 0.655, H * 0.772, W * 0.28);
+      ctx.font = `900 21px ${fontSans}`;
+      drawTruncatedText(ctx, companyGstin.toUpperCase(), W * 0.655, H * 0.802, W * 0.28);
+    }
+  }
+
   pagesData.push({
     width: W,
     height: H,

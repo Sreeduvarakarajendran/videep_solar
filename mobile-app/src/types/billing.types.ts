@@ -91,6 +91,29 @@ export interface Quotation {
   ebCharge?: number;
   customerNetPayable?: number;
   page3ProductDetails?: Page3ProductDetails;
+
+  // Configurable & Editable Company, Location & Bank Details
+  quotationLocation?: string;
+  companyAddress?: string;
+  companyGstin?: string;
+  companyPan?: string;
+  contactPerson?: string;
+  contactDesignation?: string;
+  contactPhone?: string;
+  secondaryPhone?: string;
+  contactEmail?: string;
+  managingDirector?: string;
+  managingDirectorPhone?: string;
+  companyProfileSnapshot?: any;
+  bankAccountName?: string;
+  bankAccountNumber?: string;
+  bankName?: string;
+  bankIfscCode?: string;
+  bankBranch?: string;
+  paymentTerms?: string;
+  deliveryTerms?: string;
+  warrantyTerms?: string;
+  validityDays?: number;
   
   // Approval Meta
   approvedBy?: string;

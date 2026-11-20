@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { DEFAULT_ORGANIZATION_ID } from '../config/constants';
+import { DEFAULT_COMPANY_INFO } from '../config/companyConfig';
 import { notificationService } from './notificationService';
 import { getQuotationPdfFileName } from './quotationPdfService';
 import { 
@@ -46,6 +47,35 @@ export interface QuotationCalculationResult {
   grandTotal: number;
   subsidyAmountEstimated: number;
   customerNetPayable: number;
+}
+
+export interface SubmitQuotationOptions {
+  saveAsDraft?: boolean;
+  page3ProductDetails?: Page3ProductDetails;
+  quotationLocation?: string;
+  companyName?: string;
+  companyAddress?: string;
+  companyGstin?: string;
+  companyPan?: string;
+  contactPerson?: string;
+  contactDesignation?: string;
+  contactPhone?: string;
+  secondaryPhone?: string;
+  contactEmail?: string;
+  approvedBy?: string;
+  managingDirector?: string;
+  managingDirectorPhone?: string;
+  bankAccountName?: string;
+  bankAccountNumber?: string;
+  bankName?: string;
+  bankIfscCode?: string;
+  bankBranch?: string;
+  paymentTerms?: string;
+  deliveryTerms?: string;
+  warrantyTerms?: string;
+  validityDays?: number;
+  companyProfileSnapshot?: any;
+  notes?: string;
 }
 
 export const quotationService = {
@@ -277,7 +307,7 @@ export const quotationService = {
     lead: Lead,
     calculation: QuotationCalculationResult,
     currentUser: { uid: string; name: string; role?: string },
-    options?: { saveAsDraft?: boolean; page3ProductDetails?: Page3ProductDetails }
+    options?: SubmitQuotationOptions
   ): Promise<Quotation> {
     if (currentUser.role === 'TECHNICAL') {
       throw new Error('Unauthorized: Technical Engineers execute Site Surveys only and cannot create quotations.');
@@ -329,6 +359,26 @@ export const quotationService = {
     const pdfFileName = getQuotationPdfFileName(quotationNumber, 1);
     const targetStatus: QuotationStatus = options?.saveAsDraft ? 'DRAFT' : 'PENDING_ADMIN_APPROVAL';
 
+    const qLocation = options?.quotationLocation || DEFAULT_COMPANY_INFO.defaultLocation || 'COIMBATORE';
+    const cName = options?.companyName || DEFAULT_COMPANY_INFO.name || 'VIDEEP SOLAR SYSTEMS';
+    const cAddress = options?.companyAddress || DEFAULT_COMPANY_INFO.address || `VIDEEP SOLAR SYSTEMS, ${qLocation}, TAMIL NADU`;
+    const cGstin = options?.companyGstin || DEFAULT_COMPANY_INFO.gstin || '33AWHPJ4746N1Z6';
+    const cPan = options?.companyPan || DEFAULT_COMPANY_INFO.pan || 'AWHPJ4746N';
+    const cPerson = options?.contactPerson || DEFAULT_COMPANY_INFO.contactPerson || 'BALRAVI';
+    const cDesignation = options?.contactDesignation || DEFAULT_COMPANY_INFO.designation || 'Operations Head';
+    const cPhone = options?.contactPhone || DEFAULT_COMPANY_INFO.phone || '99244010555';
+    const cSecPhone = options?.secondaryPhone !== undefined ? options.secondaryPhone : (DEFAULT_COMPANY_INFO.secondaryPhone || '7010024251');
+    const cEmail = options?.contactEmail || DEFAULT_COMPANY_INFO.email || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM';
+    const cApprovedBy = options?.approvedBy || DEFAULT_COMPANY_INFO.approvedBy || 'BALRAVI';
+    const cMD = options?.managingDirector || DEFAULT_COMPANY_INFO.managingDirector || 'K JEYANTHI';
+    const cMDPhone = options?.managingDirectorPhone || DEFAULT_COMPANY_INFO.managingDirectorPhone || '7010128898';
+
+    const bAccName = options?.bankAccountName || DEFAULT_COMPANY_INFO.bankDetails.accountName || 'VIDEEP SOLAR SYSTEMS';
+    const bAccNo = options?.bankAccountNumber || DEFAULT_COMPANY_INFO.bankDetails.accountNumber || '1748010000000750';
+    const bBankName = options?.bankName || DEFAULT_COMPANY_INFO.bankDetails.bankName || 'KARUR VYSYA BANK';
+    const bIfsc = options?.bankIfscCode || DEFAULT_COMPANY_INFO.bankDetails.ifscCode || 'KVBL0001748';
+    const bBranch = options?.bankBranch || DEFAULT_COMPANY_INFO.bankDetails.branch || 'SARAVANAMPATTI, COIMBATORE';
+
     const quotation: Quotation = {
       id: quoteDocRef.id,
       organizationId: orgId,
@@ -350,6 +400,50 @@ export const quotationService = {
       structureType: lead.salesOrderForm?.structureRoofTop || lead.siteSurveyChecklist?.structureType || 'GI Mounting Structure',
       solarType: lead.systemType || 'On-Grid Subsidy Solar Power Plant',
       phase: lead.salesOrderForm?.ebSanctionedLoadAndPhase || (lead.siteSurveyChecklist?.existingEbPhase ? `${lead.siteSurveyChecklist.existingEbPhase} Phase` : '3 Phase, 10 KW'),
+      quotationLocation: qLocation,
+      companyName: cName,
+      companyAddress: cAddress,
+      companyGstin: cGstin,
+      companyPan: cPan,
+      contactPerson: cPerson,
+      contactDesignation: cDesignation,
+      contactPhone: cPhone,
+      secondaryPhone: cSecPhone,
+      contactEmail: cEmail,
+      approvedBy: cApprovedBy,
+      managingDirector: cMD,
+      managingDirectorPhone: cMDPhone,
+      bankAccountName: bAccName,
+      bankAccountNumber: bAccNo,
+      bankName: bBankName,
+      bankIfscCode: bIfsc,
+      bankBranch: bBranch,
+      paymentTerms: options?.paymentTerms || '20% Advance, 70% Prior to Material Dispatch, 10% Post Net-Metering',
+      deliveryTerms: options?.deliveryTerms || 'Within 2-3 weeks from receipt of advance and site clearance',
+      warrantyTerms: options?.warrantyTerms || '25-Year Linear Power Warranty on Modules, 5-Year Replacement Warranty on Inverter',
+      validityDays: options?.validityDays || 15,
+      companyProfileSnapshot: options?.companyProfileSnapshot || {
+        location: qLocation,
+        companyName: cName,
+        companyAddress: cAddress,
+        companyGstin: cGstin,
+        companyPan: cPan,
+        contactPerson: cPerson,
+        contactDesignation: cDesignation,
+        contactPhone: cPhone,
+        secondaryPhone: cSecPhone,
+        contactEmail: cEmail,
+        approvedBy: cApprovedBy,
+        managingDirector: cMD,
+        managingDirectorPhone: cMDPhone,
+        bankDetails: {
+          accountName: bAccName,
+          accountNumber: bAccNo,
+          bankName: bBankName,
+          ifscCode: bIfsc,
+          branch: bBranch,
+        },
+      },
       page3ProductDetails: options?.page3ProductDetails,
       status: targetStatus,
       adminApprovalStatus: options?.saveAsDraft ? 'PENDING' : 'PENDING',
@@ -435,7 +529,7 @@ export const quotationService = {
     calculation: QuotationCalculationResult,
     currentUser: { uid: string; name: string; role?: string },
     revisionNotes?: string,
-    options?: { page3ProductDetails?: Page3ProductDetails }
+    options?: SubmitQuotationOptions
   ): Promise<Quotation> {
     if (currentUser.role === 'TECHNICAL') {
       throw new Error('Unauthorized: Technical Engineers execute Site Surveys only and cannot revise quotations.');
@@ -457,6 +551,29 @@ export const quotationService = {
       status: 'PENDING_ADMIN_APPROVAL' as QuotationStatus,
       adminApprovalStatus: 'PENDING',
       customerAcceptanceStatus: 'AWAITING_CUSTOMER_RESPONSE',
+      quotationLocation: options?.quotationLocation || currentQuotation.quotationLocation || 'COIMBATORE',
+      companyName: options?.companyName || currentQuotation.companyName || 'VIDEEP SOLAR SYSTEMS',
+      companyAddress: options?.companyAddress || currentQuotation.companyAddress || 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU',
+      companyGstin: options?.companyGstin || currentQuotation.companyGstin || '33AWHPJ4746N1Z6',
+      companyPan: options?.companyPan || currentQuotation.companyPan || 'AWHPJ4746N',
+      contactPerson: options?.contactPerson || currentQuotation.contactPerson || 'BALRAVI',
+      contactDesignation: options?.contactDesignation || currentQuotation.contactDesignation || 'Operations Head',
+      contactPhone: options?.contactPhone || currentQuotation.contactPhone || '99244010555',
+      secondaryPhone: options?.secondaryPhone !== undefined ? options.secondaryPhone : (currentQuotation.secondaryPhone || '7010024251'),
+      contactEmail: options?.contactEmail || currentQuotation.contactEmail || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM',
+      approvedBy: options?.approvedBy || currentQuotation.approvedBy || 'BALRAVI',
+      managingDirector: options?.managingDirector || currentQuotation.managingDirector || 'K JEYANTHI',
+      managingDirectorPhone: options?.managingDirectorPhone || currentQuotation.managingDirectorPhone || '7010128898',
+      bankAccountName: options?.bankAccountName || currentQuotation.bankAccountName || 'VIDEEP SOLAR SYSTEMS',
+      bankAccountNumber: options?.bankAccountNumber || currentQuotation.bankAccountNumber || '1748010000000750',
+      bankName: options?.bankName || currentQuotation.bankName || 'KARUR VYSYA BANK',
+      bankIfscCode: options?.bankIfscCode || currentQuotation.bankIfscCode || 'KVBL0001748',
+      bankBranch: options?.bankBranch || currentQuotation.bankBranch || 'SARAVANAMPATTI, COIMBATORE',
+      paymentTerms: options?.paymentTerms || currentQuotation.paymentTerms || '20% Advance, 70% Prior to Material Dispatch, 10% Post Net-Metering',
+      deliveryTerms: options?.deliveryTerms || currentQuotation.deliveryTerms,
+      warrantyTerms: options?.warrantyTerms || currentQuotation.warrantyTerms,
+      validityDays: options?.validityDays || currentQuotation.validityDays || 15,
+      companyProfileSnapshot: options?.companyProfileSnapshot || currentQuotation.companyProfileSnapshot,
       page3ProductDetails: options?.page3ProductDetails || currentQuotation.page3ProductDetails,
       isCurrentVersion: true,
       approvalHistory: [

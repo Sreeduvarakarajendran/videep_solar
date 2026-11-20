@@ -12,7 +12,11 @@ import {
   Boxes,
   Send,
   Zap,
-  Info
+  Info,
+  MapPin,
+  Landmark,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { quotationService, CreateQuotationInput } from '@/services/quotationService';
@@ -23,6 +27,11 @@ import { calculateQuotation, validateQuotationCalculation } from '@/lib/quotatio
 import { formatCurrencyINR } from '@/lib/utils';
 import { QuotationPreviewModal } from './QuotationPreviewModal';
 import { getCanonicalCustomerName } from '@/features/crm/utils/leadUtils';
+import { 
+  DEFAULT_COMPANY_LOCATIONS, 
+  DEFAULT_BANK_DETAILS, 
+  CompanyLocationConfig 
+} from '@/config/companyConfig';
 
 interface QuotationFormModalProps {
   isOpen: boolean;
@@ -240,23 +249,89 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
     },
   });
 
+  // Configurable Locations & Company Details State
+  const [locations, setLocations] = useState<CompanyLocationConfig[]>(DEFAULT_COMPANY_LOCATIONS);
+  const [quotationLocation, setQuotationLocation] = useState<string>('COIMBATORE');
+  const [companyName, setCompanyName] = useState<string>('VIDEEP SOLAR SYSTEMS');
+  const [companyAddress, setCompanyAddress] = useState<string>('SARAVANAMPATTI, COIMBATORE, TAMIL NADU');
+  const [companyGstin, setCompanyGstin] = useState<string>('33AWHPJ4746N1Z6');
+  const [companyPan, setCompanyPan] = useState<string>('AWHPJ4746N');
+  const [contactPerson, setContactPerson] = useState<string>('BALRAVI');
+  const [contactDesignation, setContactDesignation] = useState<string>('Operations');
+  const [contactPhone, setContactPhone] = useState<string>('99244010555');
+  const [secondaryPhone, setSecondaryPhone] = useState<string>('7010024251');
+  const [contactEmail, setContactEmail] = useState<string>('BALRAVI.OPERATIONS@VIDEEPSOLAR.COM');
+  const [approvedBy, setApprovedBy] = useState<string>('BALRAVI');
+  const [managingDirector, setManagingDirector] = useState<string>('K JEYANTHI');
+  const [managingDirectorPhone, setManagingDirectorPhone] = useState<string>('7010128898');
+  const [locationWarning, setLocationWarning] = useState<string | null>(null);
+
+  // Bank Details State
+  const [bankAccountName, setBankAccountName] = useState<string>(DEFAULT_BANK_DETAILS.accountName);
+  const [bankAccountNumber, setBankAccountNumber] = useState<string>(DEFAULT_BANK_DETAILS.accountNumber);
+  const [bankName, setBankName] = useState<string>(DEFAULT_BANK_DETAILS.bankName);
+  const [bankIfscCode, setBankIfscCode] = useState<string>(DEFAULT_BANK_DETAILS.ifscCode);
+  const [bankBranch, setBankBranch] = useState<string>(DEFAULT_BANK_DETAILS.branch);
+
+  // Commercial Terms State
+  const [deliveryTerms, setDeliveryTerms] = useState<string>('Turnkey installation will be completed within 21 to 30 working days from date of advance receipt and site readiness.');
+  const [warrantyTerms, setWarrantyTerms] = useState<string>('25 Years linear performance warranty on Solar Modules, 5 Years on Inverter, 5 Years workmanship.');
+  const [paymentTerms, setPaymentTerms] = useState<string>('20% advance upon booking, 70% against delivery of modules & inverter, 10% post-commissioning.');
+  const [validityDays, setValidityDays] = useState<number>(15);
+
+  // Collapsible section visibility
+  const [isCompanySectionOpen, setIsCompanySectionOpen] = useState<boolean>(true);
+  const [isBankSectionOpen, setIsBankSectionOpen] = useState<boolean>(false);
+
+  const handleLocationChange = (locName: string) => {
+    setQuotationLocation(locName);
+    const matched = locations.find(
+      (l) => l.name.toLowerCase() === locName.toLowerCase() || l.label.toLowerCase() === locName.toLowerCase()
+    );
+    if (matched) {
+      setLocationWarning(null);
+      setCompanyAddress(matched.address);
+      if (matched.contactPerson) setContactPerson(matched.contactPerson);
+      if (matched.designation) setContactDesignation(matched.designation);
+      if (matched.phone) setContactPhone(matched.phone);
+      if (matched.secondaryPhone !== undefined) setSecondaryPhone(matched.secondaryPhone || '');
+      if (matched.email) setContactEmail(matched.email);
+      if (matched.gstin) setCompanyGstin(matched.gstin);
+      if (matched.approvedBy) setApprovedBy(matched.approvedBy);
+      if (matched.managingDirector) setManagingDirector(matched.managingDirector);
+      if (matched.managingDirectorPhone) setManagingDirectorPhone(matched.managingDirectorPhone);
+      // NOTE: Bank branch is strictly SARAVANAMPATTI, COIMBATORE irrespective of quotation location
+    } else {
+      setLocationWarning(`Configuration Warning: Location "${locName}" has no pre-configured company profile. Using default corporate address.`);
+      setCompanyAddress(`VIDEEP SOLAR SYSTEMS, ${locName.toUpperCase()}, TAMIL NADU`);
+    }
+  };
+
   // Load CRM data & Templates on open
   useEffect(() => {
     if (!isOpen) return;
 
     const loadInitialData = async () => {
       try {
-        const [loadedTemplates, loadedCustomers, loadedOpps, loadedProds] = await Promise.all([
+        const [loadedTemplates, loadedCustomers, loadedOpps, loadedProds, loadedLocations] = await Promise.all([
           quotationService.getTemplates(orgId),
           crmService.getCustomers(orgId).catch(() => []),
           crmService.getOpportunities(orgId).catch(() => []),
           inventoryService.getProducts(orgId).catch(() => []),
+          quotationService.getCompanyLocations(orgId).catch(() => DEFAULT_COMPANY_LOCATIONS),
         ]);
 
         setTemplates(loadedTemplates);
         setCustomers(loadedCustomers);
         setOpportunities(loadedOpps);
         setInventoryProducts(loadedProds);
+        const rawLocs = loadedLocations && loadedLocations.length > 0 ? loadedLocations : DEFAULT_COMPANY_LOCATIONS;
+        // Normalize locations: Coimbatore is strictly the default company profile
+        const validLocs = rawLocs.map(l => ({
+          ...l,
+          isDefault: l.name.toUpperCase() === 'COIMBATORE' || l.label?.toUpperCase() === 'COIMBATORE',
+        }));
+        setLocations(validLocs);
 
         const activeTmpl = loadedTemplates.find(t => t.isDefault && t.isActive) || loadedTemplates[0];
         if (activeTmpl && !selectedTemplateId) {
@@ -265,6 +340,31 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
 
         // Initialize values
         if (quotationToEdit) {
+          if (quotationToEdit.quotationLocation) setQuotationLocation(quotationToEdit.quotationLocation);
+          if (quotationToEdit.companyName) setCompanyName(quotationToEdit.companyName);
+          if (quotationToEdit.companyAddress) setCompanyAddress(quotationToEdit.companyAddress);
+          if (quotationToEdit.companyGstin) setCompanyGstin(quotationToEdit.companyGstin);
+          if (quotationToEdit.companyPan) setCompanyPan(quotationToEdit.companyPan);
+          if (quotationToEdit.contactPerson) setContactPerson(quotationToEdit.contactPerson);
+          if (quotationToEdit.contactDesignation) setContactDesignation(quotationToEdit.contactDesignation);
+          if (quotationToEdit.contactPhone) setContactPhone(quotationToEdit.contactPhone);
+          if (quotationToEdit.secondaryPhone !== undefined) setSecondaryPhone(quotationToEdit.secondaryPhone);
+          if (quotationToEdit.contactEmail) setContactEmail(quotationToEdit.contactEmail);
+          if (quotationToEdit.approvedBy) setApprovedBy(quotationToEdit.approvedBy);
+          if (quotationToEdit.managingDirector) setManagingDirector(quotationToEdit.managingDirector);
+          if (quotationToEdit.managingDirectorPhone) setManagingDirectorPhone(quotationToEdit.managingDirectorPhone);
+          if (quotationToEdit.paymentTerms) setPaymentTerms(quotationToEdit.paymentTerms);
+
+          if (quotationToEdit.bankAccountName) setBankAccountName(quotationToEdit.bankAccountName);
+          if (quotationToEdit.bankAccountNumber) setBankAccountNumber(quotationToEdit.bankAccountNumber);
+          if (quotationToEdit.bankName) setBankName(quotationToEdit.bankName);
+          if (quotationToEdit.bankIfscCode) setBankIfscCode(quotationToEdit.bankIfscCode);
+          if (quotationToEdit.bankBranch) setBankBranch(quotationToEdit.bankBranch);
+
+          if (quotationToEdit.deliveryTerms) setDeliveryTerms(quotationToEdit.deliveryTerms);
+          if (quotationToEdit.warrantyTerms) setWarrantyTerms(quotationToEdit.warrantyTerms);
+          if (quotationToEdit.validityDays) setValidityDays(quotationToEdit.validityDays);
+
           setCustomerId(quotationToEdit.customerId);
           setCustomerName(quotationToEdit.customerName);
           setCustomerPhone(quotationToEdit.customerPhone);
@@ -324,11 +424,28 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
             taxRate: it.taxRate,
           })));
         } else {
-          // Defaults for new quotation
+          // Defaults for new quotation: Coimbatore MUST be selected by default
+          const coimbatoreLoc = validLocs?.find(l => l.name.toUpperCase() === 'COIMBATORE' || l.label?.toUpperCase() === 'COIMBATORE');
+          const defLoc = coimbatoreLoc || validLocs?.find(l => l.isDefault) || validLocs?.[0] || DEFAULT_COMPANY_LOCATIONS[0];
+          if (defLoc) {
+            setQuotationLocation('COIMBATORE');
+            setCompanyAddress(defLoc.address);
+            if (defLoc.contactPerson) setContactPerson(defLoc.contactPerson);
+            if (defLoc.designation) setContactDesignation(defLoc.designation);
+            if (defLoc.phone) setContactPhone(defLoc.phone);
+            if (defLoc.secondaryPhone !== undefined) setSecondaryPhone(defLoc.secondaryPhone || '');
+            if (defLoc.email) setContactEmail(defLoc.email);
+            if (defLoc.gstin) setCompanyGstin(defLoc.gstin);
+            if (defLoc.approvedBy) setApprovedBy(defLoc.approvedBy);
+            if (defLoc.managingDirector) setManagingDirector(defLoc.managingDirector);
+            if (defLoc.managingDirectorPhone) setManagingDirectorPhone(defLoc.managingDirectorPhone);
+          }
+          setBankBranch(DEFAULT_BANK_DETAILS.branch);
+
           const defaultDays = activeTmpl?.defaultValidityDays || 15;
           const validDate = new Date(Date.now() + defaultDays * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
           setValidUntil(validDate);
-          setAssignedSalespersonName(user?.displayName || 'Videep Technical Engineer');
+          setAssignedSalespersonName(user?.displayName || 'BALRAVI (Operations)');
 
           if (activeTmpl) {
             const allTerms = [
@@ -517,8 +634,52 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
       leadId,
       leadNumber,
       assignedSalespersonId: user?.uid || 'usr_eng',
-      assignedSalespersonName: assignedSalespersonName || 'Technical Engineer',
+      assignedSalespersonName: assignedSalespersonName || 'BALRAVI (Operations)',
       validUntil,
+      quotationLocation,
+      companyName,
+      companyAddress,
+      companyGstin,
+      companyPan,
+      contactPerson,
+      contactDesignation,
+      contactPhone,
+      secondaryPhone,
+      contactEmail,
+      approvedBy,
+      managingDirector,
+      managingDirectorPhone,
+      bankAccountName,
+      bankAccountNumber,
+      bankName,
+      bankIfscCode,
+      bankBranch,
+      deliveryTerms,
+      warrantyTerms,
+      paymentTerms,
+      validityDays,
+      companyProfileSnapshot: {
+        location: quotationLocation,
+        companyName,
+        companyAddress,
+        companyGstin,
+        companyPan,
+        contactPerson,
+        contactDesignation,
+        contactPhone,
+        secondaryPhone,
+        contactEmail,
+        approvedBy,
+        managingDirector,
+        managingDirectorPhone,
+        bankDetails: {
+          accountName: bankAccountName,
+          accountNumber: bankAccountNumber,
+          bankName,
+          ifscCode: bankIfscCode,
+          branch: bankBranch,
+        },
+      },
       page3ProductDetails: getCompiledPage3ProductDetails(),
       items: calcResult.items,
       subtotal: calcResult.subtotal,
@@ -618,8 +779,52 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
             items: calcResult.items,
             termsAndConditions,
             notes: notes.trim() || undefined,
+            quotationLocation,
+            companyName: companyName.trim(),
+            companyAddress: companyAddress.trim(),
+            companyGstin: companyGstin.trim(),
+            companyPan: companyPan.trim(),
+            contactPerson: contactPerson.trim(),
+            contactDesignation: contactDesignation.trim(),
+            contactPhone: contactPhone.trim(),
+            secondaryPhone: secondaryPhone.trim(),
+            contactEmail: contactEmail.trim(),
+            approvedBy: approvedBy.trim(),
+            managingDirector: managingDirector.trim(),
+            managingDirectorPhone: managingDirectorPhone.trim(),
+            bankAccountName: bankAccountName.trim(),
+            bankAccountNumber: bankAccountNumber.trim(),
+            bankName: bankName.trim(),
+            bankIfscCode: bankIfscCode.trim(),
+            bankBranch: bankBranch.trim(),
+            deliveryTerms: deliveryTerms.trim(),
+            warrantyTerms: warrantyTerms.trim(),
+            paymentTerms: paymentTerms.trim(),
+            validityDays: Number(validityDays) || 15,
+            companyProfileSnapshot: {
+              location: quotationLocation,
+              companyName: companyName.trim(),
+              companyAddress: companyAddress.trim(),
+              companyGstin: companyGstin.trim(),
+              companyPan: companyPan.trim(),
+              contactPerson: contactPerson.trim(),
+              contactDesignation: contactDesignation.trim(),
+              contactPhone: contactPhone.trim(),
+              secondaryPhone: secondaryPhone.trim(),
+              contactEmail: contactEmail.trim(),
+              approvedBy: approvedBy.trim(),
+              managingDirector: managingDirector.trim(),
+              managingDirectorPhone: managingDirectorPhone.trim(),
+              bankDetails: {
+                accountName: bankAccountName.trim(),
+                accountNumber: bankAccountNumber.trim(),
+                bankName: bankName.trim(),
+                ifscCode: bankIfscCode.trim(),
+                branch: bankBranch.trim(),
+              },
+            },
           },
-          { uid: user?.uid || 'usr_eng', name: user?.displayName || 'Technical Engineer' }
+          { uid: user?.uid || 'usr_eng', name: user?.displayName || 'BALRAVI (Operations)' }
         );
         onSuccess(updated);
         onClose();
@@ -649,9 +854,53 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
           leadId: leadId || initialLead?.id || undefined,
           leadNumber: leadNumber || initialLead?.leadNumber || undefined,
           assignedSalespersonId: user?.uid || 'usr_eng',
-          assignedSalespersonName: assignedSalespersonName.trim() || 'Videep Technical Engineer',
+          assignedSalespersonName: assignedSalespersonName.trim() || 'BALRAVI (Operations)',
           validUntil,
           status: targetStatus,
+          quotationLocation,
+          companyName: companyName.trim(),
+          companyAddress: companyAddress.trim(),
+          companyGstin: companyGstin.trim(),
+          companyPan: companyPan.trim(),
+          contactPerson: contactPerson.trim(),
+          contactDesignation: contactDesignation.trim(),
+          contactPhone: contactPhone.trim(),
+          secondaryPhone: secondaryPhone.trim(),
+          contactEmail: contactEmail.trim(),
+          approvedBy: approvedBy.trim(),
+          managingDirector: managingDirector.trim(),
+          managingDirectorPhone: managingDirectorPhone.trim(),
+          bankAccountName: bankAccountName.trim(),
+          bankAccountNumber: bankAccountNumber.trim(),
+          bankName: bankName.trim(),
+          bankIfscCode: bankIfscCode.trim(),
+          bankBranch: bankBranch.trim(),
+          deliveryTerms: deliveryTerms.trim(),
+          warrantyTerms: warrantyTerms.trim(),
+          paymentTerms: paymentTerms.trim(),
+          validityDays: Number(validityDays) || 15,
+          companyProfileSnapshot: {
+            location: quotationLocation,
+            companyName: companyName.trim(),
+            companyAddress: companyAddress.trim(),
+            companyGstin: companyGstin.trim(),
+            companyPan: companyPan.trim(),
+            contactPerson: contactPerson.trim(),
+            contactDesignation: contactDesignation.trim(),
+            contactPhone: contactPhone.trim(),
+            secondaryPhone: secondaryPhone.trim(),
+            contactEmail: contactEmail.trim(),
+            approvedBy: approvedBy.trim(),
+            managingDirector: managingDirector.trim(),
+            managingDirectorPhone: managingDirectorPhone.trim(),
+            bankDetails: {
+              accountName: bankAccountName.trim(),
+              accountNumber: bankAccountNumber.trim(),
+              bankName: bankName.trim(),
+              ifscCode: bankIfscCode.trim(),
+              branch: bankBranch.trim(),
+            },
+          },
           items: items.map(it => ({
             productId: it.productId,
             productName: it.productName,
@@ -736,16 +985,286 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
               </div>
             )}
 
+            {/* SECTION 0A: Quotation Location & Company Information */}
+            <div className="p-4 rounded-xl border border-solar-500/40 bg-solar-500/10 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-amber-500/20 text-[#D97706]">
+                    <MapPin className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-bold text-[#263238] dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
+                      <span>Quotation Location & Company Profile</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 font-semibold normal-case">
+                        Searchable & Fully Editable
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-[#53616B] dark:text-slate-300 font-medium">
+                      Select branch location to auto-populate company address and contact details without changing bank branch.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label className="text-[11px] font-bold text-[#263238] dark:text-slate-200 whitespace-nowrap">
+                    Branch Location:
+                  </label>
+                  <select
+                    value={quotationLocation}
+                    onChange={(e) => handleLocationChange(e.target.value)}
+                    className="px-3 py-1.5 bg-white dark:bg-slate-900 border border-amber-400 dark:border-amber-600 rounded-lg text-[#17365D] dark:text-sky-300 font-bold text-xs outline-none focus:ring-2 focus:ring-solar-500 cursor-pointer shadow-xs"
+                  >
+                    {locations.map((loc) => (
+                      <option key={loc.id} value={loc.name.toUpperCase()}>
+                        {loc.name.toUpperCase()} {loc.isDefault ? '(Default)' : ''}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsCompanySectionOpen(!isCompanySectionOpen)}
+                    className="p-1 rounded text-[#53616B] dark:text-slate-400 hover:text-[#263238] dark:hover:text-white hover:bg-amber-500/15 transition-colors"
+                    title={isCompanySectionOpen ? 'Collapse' : 'Expand'}
+                  >
+                    {isCompanySectionOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {locationWarning && (
+                <div className="p-3 bg-amber-500/15 border border-amber-500/40 rounded-lg text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2 animate-in fade-in">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span className="font-semibold">{locationWarning}</span>
+                </div>
+              )}
+
+              {isCompanySectionOpen && (
+                <div className="pt-2 border-t border-solar-500/20 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 animate-in fade-in duration-200">
+                  <div>
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">Company Name *</label>
+                    <input
+                      type="text"
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                      placeholder="VIDEEP SOLAR SYSTEMS"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-bold outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">Contact Person (Signatory) *</label>
+                    <input
+                      type="text"
+                      value={contactPerson}
+                      onChange={(e) => setContactPerson(e.target.value)}
+                      placeholder="BALRAVI"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-semibold outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">Designation</label>
+                    <input
+                      type="text"
+                      value={contactDesignation}
+                      onChange={(e) => setContactDesignation(e.target.value)}
+                      placeholder="Operations Head"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">Primary Contact *</label>
+                    <input
+                      type="tel"
+                      value={contactPhone}
+                      onChange={(e) => setContactPhone(e.target.value)}
+                      placeholder="99244010555"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono font-bold outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">Secondary Contact</label>
+                    <input
+                      type="tel"
+                      value={secondaryPhone}
+                      onChange={(e) => setSecondaryPhone(e.target.value)}
+                      placeholder="7010024251"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">Email Address *</label>
+                    <input
+                      type="email"
+                      value={contactEmail}
+                      onChange={(e) => setContactEmail(e.target.value)}
+                      placeholder="BALRAVI.OPERATIONS@VIDEEPSOLAR.COM"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">Approved By</label>
+                    <input
+                      type="text"
+                      value={approvedBy}
+                      onChange={(e) => setApprovedBy(e.target.value)}
+                      placeholder="BALRAVI"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-semibold outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">Managing Director</label>
+                    <input
+                      type="text"
+                      value={managingDirector}
+                      onChange={(e) => setManagingDirector(e.target.value)}
+                      placeholder="K JEYANTHI"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-semibold outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">MD Contact Number</label>
+                    <input
+                      type="tel"
+                      value={managingDirectorPhone}
+                      onChange={(e) => setManagingDirectorPhone(e.target.value)}
+                      placeholder="7010128898"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">Company Address (for Location) *</label>
+                    <input
+                      type="text"
+                      value={companyAddress}
+                      onChange={(e) => setCompanyAddress(e.target.value)}
+                      placeholder="SARAVANAMPATTI, COIMBATORE, TAMIL NADU"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#263238] dark:text-slate-200 font-semibold text-[11px] mb-1">GSTIN *</label>
+                    <input
+                      type="text"
+                      value={companyGstin}
+                      onChange={(e) => setCompanyGstin(e.target.value)}
+                      placeholder="33AWHPJ4746N1Z6"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono font-bold outline-none focus:ring-1 focus:ring-solar-500 uppercase"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* SECTION 0B: Company Bank Details */}
+            <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-emerald-600/20 text-[#15803D]">
+                    <Landmark className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-bold text-[#14532D] dark:text-emerald-300 uppercase tracking-wider flex items-center gap-2">
+                      <span>Company Bank Details (Page 5 Payment Gateway)</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-[#14532D] dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 font-semibold normal-case">
+                        Fixed Branch: Saravanampatti, Coimbatore
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-[#53616B] dark:text-slate-300 font-medium">
+                      Karur Vysya Bank details rendered on Page 5 of official proposal for customer payment remittance.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsBankSectionOpen(!isBankSectionOpen)}
+                  className="p-1 rounded text-[#14532D] dark:text-emerald-400 hover:text-[#0b331b] dark:hover:text-emerald-200 hover:bg-emerald-500/15 transition-colors"
+                  title={isBankSectionOpen ? 'Collapse' : 'Expand'}
+                >
+                  {isBankSectionOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
+              </div>
+
+              {isBankSectionOpen && (
+                <div className="pt-2 border-t border-emerald-500/20 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 animate-in fade-in duration-200">
+                  <div>
+                    <label className="block text-[#14532D] dark:text-emerald-300 font-semibold text-[11px] mb-1">Account Name *</label>
+                    <input
+                      type="text"
+                      value={bankAccountName}
+                      onChange={(e) => setBankAccountName(e.target.value)}
+                      placeholder="VIDEEP SOLAR SYSTEMS"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-bold outline-none focus:ring-1 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#14532D] dark:text-emerald-300 font-semibold text-[11px] mb-1">Account Number *</label>
+                    <input
+                      type="text"
+                      value={bankAccountNumber}
+                      onChange={(e) => setBankAccountNumber(e.target.value)}
+                      placeholder="1748010000000750"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono font-black outline-none focus:ring-1 focus:ring-emerald-500 text-emerald-600 dark:text-emerald-400"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#14532D] dark:text-emerald-300 font-semibold text-[11px] mb-1">Bank Name *</label>
+                    <input
+                      type="text"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      placeholder="KARUR VYSYA BANK"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-bold outline-none focus:ring-1 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#14532D] dark:text-emerald-300 font-semibold text-[11px] mb-1">IFSC Code *</label>
+                    <input
+                      type="text"
+                      value={bankIfscCode}
+                      onChange={(e) => setBankIfscCode(e.target.value)}
+                      placeholder="KVBL0001748"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono font-bold outline-none focus:ring-1 focus:ring-emerald-500 uppercase"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#14532D] dark:text-emerald-300 font-semibold text-[11px] mb-1">Bank Branch *</label>
+                    <input
+                      type="text"
+                      value={bankBranch}
+                      onChange={(e) => setBankBranch(e.target.value)}
+                      placeholder="SARAVANAMPATTI, COIMBATORE"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-medium outline-none focus:ring-1 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* SECTION 1: Customer Details */}
-            <div className="p-4 rounded-xl border border-border bg-secondary/15 space-y-3">
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-solar-400" />
+            <div className="p-4 rounded-xl border border-border bg-slate-50 dark:bg-slate-900/40 space-y-3">
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-solar-500" />
                 <span>1. Customer & Site Contact Details</span>
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     Customer Name *
                   </label>
                   <input
@@ -754,12 +1273,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="e.g. Manoj K"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-medium outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     Mobile Number *
                   </label>
                   <input
@@ -768,12 +1287,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     placeholder="9677260669"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono font-bold outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     Email ID
                   </label>
                   <input
@@ -781,12 +1300,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={customerEmail}
                     onChange={(e) => setCustomerEmail(e.target.value)}
                     placeholder="client@gmail.com"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     Town / District
                   </label>
                   <input
@@ -794,12 +1313,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={town}
                     onChange={(e) => setTown(e.target.value)}
                     placeholder="Polachery, Vandalur"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     Installation / Billing Address
                   </label>
                   <input
@@ -807,12 +1326,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={customerAddress}
                     onChange={(e) => setCustomerAddress(e.target.value)}
                     placeholder="Villa No: 54, DABC Gardenia, Polachery, Vandalur-600127"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     TNEB Consumer Number *
                   </label>
                   <input
@@ -820,12 +1339,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={consumerNumber}
                     onChange={(e) => setConsumerNumber(e.target.value)}
                     placeholder="095780101519"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono font-semibold outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono font-bold outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     Valid Until Date *
                   </label>
                   <input
@@ -833,27 +1352,27 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     required
                     value={validUntil}
                     onChange={(e) => setValidUntil(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
               </div>
             </div>
 
             {/* SECTION 2: 5-Page Template Specifications & Subsidies */}
-            <div className="p-4 rounded-xl border border-solar-500/30 bg-solar-500/5 space-y-3">
-              <h3 className="text-xs font-bold text-solar-400 uppercase tracking-wider flex items-center justify-between">
+            <div className="p-4 rounded-xl border border-solar-500/40 bg-solar-500/10 space-y-3">
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-solar-400" />
+                  <Sparkles className="h-4 w-4 text-solar-500" />
                   <span>2. Five-Page Template Specifications (Page 1 Cover & Pricing)</span>
                 </span>
-                <span className="text-[10px] text-muted-foreground normal-case font-normal">
+                <span className="text-[10px] text-slate-600 dark:text-slate-400 normal-case font-normal">
                   Overlaid directly onto official Videep Solar template
                 </span>
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     Plant Size / Capacity *
                   </label>
                   <input
@@ -862,12 +1381,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={plantSize}
                     onChange={(e) => setPlantSize(e.target.value)}
                     placeholder="4.3 kW or 5 kW"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-bold outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-bold outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     Structure Type
                   </label>
                   <input
@@ -875,12 +1394,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={structureType}
                     onChange={(e) => setStructureType(e.target.value)}
                     placeholder="Elevated Structure, South: 6ft, North: 8ft"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     Solar System Type
                   </label>
                   <input
@@ -888,12 +1407,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={solarType}
                     onChange={(e) => setSolarType(e.target.value)}
                     placeholder="On-Grid Subsidy Solar Power Plant"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     EB Grid Phase & Load
                   </label>
                   <input
@@ -901,12 +1420,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={phase}
                     onChange={(e) => setPhase(e.target.value)}
                     placeholder="3 Phase, 10 KW"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-emerald-400 font-medium mb-1">
+                  <label className="block text-emerald-700 dark:text-emerald-300 font-bold text-[11px] mb-1">
                     National Subsidy (₹)
                   </label>
                   <input
@@ -914,12 +1433,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={nationalSubsidy}
                     onChange={(e) => setNationalSubsidy(e.target.value)}
                     placeholder="78000"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-emerald-300 font-mono font-bold outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-emerald-400 dark:border-emerald-600 rounded text-emerald-800 dark:text-emerald-300 font-mono font-bold outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-emerald-400 font-medium mb-1">
+                  <label className="block text-emerald-700 dark:text-emerald-300 font-bold text-[11px] mb-1">
                     State Subsidy (₹)
                   </label>
                   <input
@@ -927,12 +1446,12 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={stateSubsidy}
                     onChange={(e) => setStateSubsidy(e.target.value)}
                     placeholder="22000"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-emerald-300 font-mono font-bold outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-emerald-400 dark:border-emerald-600 rounded text-emerald-800 dark:text-emerald-300 font-mono font-bold outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
                     EB Liaison Charges (₹)
                   </label>
                   <input
@@ -940,13 +1459,13 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                     value={ebCharge}
                     onChange={(e) => setEbCharge(e.target.value)}
                     placeholder="0"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
 
-                <div className="bg-emerald-500/10 border border-emerald-500/30 p-2 rounded flex flex-col justify-center">
-                  <span className="text-[10px] text-muted-foreground">Calculated Net Cost:</span>
-                  <span className="font-mono text-sm font-black text-emerald-400">
+                <div className="bg-emerald-500/15 border border-emerald-500/40 p-2.5 rounded-lg flex flex-col justify-center">
+                  <span className="text-[10px] text-slate-700 dark:text-slate-300 font-medium">Calculated Net Cost:</span>
+                  <span className="font-mono text-sm font-black text-emerald-800 dark:text-emerald-300">
                     {formatCurrencyINR(Math.max(0, calcResult.grandTotal - ((Number(nationalSubsidy) || 0) + (Number(stateSubsidy) || 0))))}
                   </span>
                 </div>
@@ -954,163 +1473,163 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
             </div>
 
             {/* SECTION 3: Page 3 Proposal Product Details (Solar Modules & Inverter Specifications) */}
-            <div className="p-4 rounded-xl border border-purple-500/30 bg-purple-500/5 space-y-4">
-              <h3 className="text-xs font-bold text-purple-400 uppercase tracking-wider flex items-center justify-between">
+            <div className="p-4 rounded-xl border border-purple-500/30 bg-purple-500/10 space-y-4">
+              <h3 className="text-xs font-bold text-purple-700 dark:text-purple-300 uppercase tracking-wider flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-purple-400" />
+                  <Sparkles className="h-4 w-4 text-purple-500" />
                   <span>3. Page 3 Equipment Proposal Details (Solar Modules & Inverter)</span>
                 </span>
-                <span className="text-[10px] text-muted-foreground normal-case font-normal">
+                <span className="text-[10px] text-slate-600 dark:text-slate-400 normal-case font-normal">
                   Rendered directly onto Page 3 Equipment Specification Table
                 </span>
               </h3>
 
               {/* Solar Modules Sub-card */}
-              <div className="p-3 rounded-lg border border-border bg-background/50 space-y-3">
+              <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-solar-400" />
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-solar-500" />
                     <span>Solar Modules (Row 1)</span>
                   </h4>
-                  <span className="text-[10px] text-muted-foreground font-mono">Row 1 Specification & Quantity</span>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono font-medium">Row 1 Specification & Quantity</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
                   <div>
-                    <label className="block text-muted-foreground font-medium mb-1">Product Name</label>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Product Name</label>
                     <input
                       type="text"
                       value={moduleName}
                       onChange={(e) => setModuleName(e.target.value)}
                       placeholder="Solar Modules"
-                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-muted-foreground font-medium mb-1">Brand</label>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Brand</label>
                     <input
                       type="text"
                       value={moduleBrand}
                       onChange={(e) => setModuleBrand(e.target.value)}
                       placeholder="Adani / Waaree / Vikram"
-                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-muted-foreground font-medium mb-1">Model / Type</label>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Model / Type</label>
                     <input
                       type="text"
                       value={moduleModel}
                       onChange={(e) => setModuleModel(e.target.value)}
                       placeholder="DCR TOPCon Bifacial"
-                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-muted-foreground font-medium mb-1">Wattage</label>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Wattage</label>
                     <input
                       type="text"
                       value={moduleWattage}
                       onChange={(e) => setModuleWattage(e.target.value)}
                       placeholder="620 Wp"
-                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-muted-foreground font-medium mb-1">Quantity (Nos)</label>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Quantity (Nos)</label>
                     <input
                       type="number"
                       value={moduleQuantity}
                       onChange={(e) => setModuleQuantity(e.target.value)}
                       placeholder="7"
-                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono font-bold outline-none focus:ring-1 focus:ring-solar-500"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono font-bold outline-none focus:ring-1 focus:ring-solar-500"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">Technical Specifications Description</label>
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Technical Specifications Description</label>
                   <input
                     type="text"
                     value={moduleSpecs}
                     onChange={(e) => setModuleSpecs(e.target.value)}
                     placeholder="Adani / Waaree / Vikram - DCR 620 Wp TOPCon Bifacial Panel (Goldi / Adani / as per availability)"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
               </div>
 
               {/* Solar Inverter Sub-card */}
-              <div className="p-3 rounded-lg border border-border bg-background/50 space-y-3">
+              <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-purple-400" />
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-purple-500" />
                     <span>Solar Inverter (Row 2)</span>
                   </h4>
-                  <span className="text-[10px] text-muted-foreground font-mono">Row 2 Specification & Quantity</span>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono font-medium">Row 2 Specification & Quantity</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
                   <div>
-                    <label className="block text-muted-foreground font-medium mb-1">Product Name</label>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Product Name</label>
                     <input
                       type="text"
                       value={inverterName}
                       onChange={(e) => setInverterName(e.target.value)}
                       placeholder="Solar Inverter"
-                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-muted-foreground font-medium mb-1">Brand</label>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Brand</label>
                     <input
                       type="text"
                       value={inverterBrand}
                       onChange={(e) => setInverterBrand(e.target.value)}
                       placeholder="Deye / Luminous"
-                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-muted-foreground font-medium mb-1">Model / Type</label>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Model / Type</label>
                     <input
                       type="text"
                       value={inverterModel}
                       onChange={(e) => setInverterModel(e.target.value)}
                       placeholder="On-Grid Inverter"
-                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-muted-foreground font-medium mb-1">Capacity</label>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Capacity</label>
                     <input
                       type="text"
                       value={inverterCapacity}
                       onChange={(e) => setInverterCapacity(e.target.value)}
                       placeholder="5 kW"
-                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-muted-foreground font-medium mb-1">Quantity (Nos)</label>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Quantity (Nos)</label>
                     <input
                       type="number"
                       value={inverterQuantity}
                       onChange={(e) => setInverterQuantity(e.target.value)}
                       placeholder="1"
-                      className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground font-mono font-bold outline-none focus:ring-1 focus:ring-solar-500"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono font-bold outline-none focus:ring-1 focus:ring-solar-500"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-muted-foreground font-medium mb-1">Technical Specifications Description</label>
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Technical Specifications Description</label>
                   <input
                     type="text"
                     value={inverterSpecs}
                     onChange={(e) => setInverterSpecs(e.target.value)}
                     placeholder="Deye / Luminous - 5 kW On-Grid Inverter (Deye / Luminous / as per availability)"
-                    className="w-full px-2.5 py-1.5 bg-background border border-input rounded text-foreground outline-none focus:ring-1 focus:ring-solar-500"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 outline-none focus:ring-1 focus:ring-solar-500"
                   />
                 </div>
               </div>
@@ -1289,17 +1808,74 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
 
             {/* SECTION 4: Financial Summary & Terms */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-border">
-              {/* Terms */}
-              <div className="space-y-1.5">
-                <label className="block text-muted-foreground font-medium">
-                  Terms & Conditions (14 Clauses from Page 4)
-                </label>
-                <textarea
-                  rows={4}
-                  value={termsAndConditions}
-                  onChange={(e) => setTermsAndConditions(e.target.value)}
-                  className="w-full px-3 py-2 bg-background border border-input rounded text-foreground text-[11px] outline-none focus:ring-1 focus:ring-solar-500 font-sans leading-relaxed"
-                />
+              {/* Terms & Commercials */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Payment Terms</label>
+                    <input
+                      type="text"
+                      value={paymentTerms}
+                      onChange={(e) => setPaymentTerms(e.target.value)}
+                      placeholder="20% advance, 70% delivery, 10% net-metering"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 text-[11px] outline-none focus:ring-1 focus:ring-solar-500 font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Delivery Terms</label>
+                    <input
+                      type="text"
+                      value={deliveryTerms}
+                      onChange={(e) => setDeliveryTerms(e.target.value)}
+                      placeholder="21 to 30 working days"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 text-[11px] outline-none focus:ring-1 focus:ring-solar-500 font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Warranty Terms</label>
+                    <input
+                      type="text"
+                      value={warrantyTerms}
+                      onChange={(e) => setWarrantyTerms(e.target.value)}
+                      placeholder="25 Years Modules, 5 Years Inverter"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 text-[11px] outline-none focus:ring-1 focus:ring-solar-500 font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">Validity (Days)</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={validityDays}
+                      onChange={(e) => setValidityDays(parseInt(e.target.value) || 15)}
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-mono text-[11px] outline-none focus:ring-1 focus:ring-solar-500 font-bold"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
+                    Terms & Conditions (Page 4 Clauses)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={termsAndConditions}
+                    onChange={(e) => setTermsAndConditions(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 text-[11px] outline-none focus:ring-1 focus:ring-solar-500 font-sans leading-relaxed"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-800 dark:text-slate-200 font-semibold text-[11px] mb-1">
+                    Notes & Remarks
+                  </label>
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Special remarks or site survey caveats"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 text-[11px] outline-none focus:ring-1 focus:ring-solar-500"
+                  />
+                </div>
               </div>
 
               {/* Calculations Card */}

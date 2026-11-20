@@ -61,20 +61,20 @@ export const QuotationTemplatesModal: React.FC<QuotationTemplatesModalProps> = (
 
   // Form State
   const [templateName, setTemplateName] = useState('');
-  const [companyName, setCompanyName] = useState('VIDEEP SOLAR SYSTEMS PRIVATE LIMITED');
+  const [companyName, setCompanyName] = useState('VIDEEP SOLAR SYSTEMS');
   const [tagline, setTagline] = useState('Leading Solar EPC, Rooftop Power Plants & Energy Solutions');
-  const [address, setAddress] = useState('402, Titanium City Centre, Anand Nagar Road, Prahlad Nagar, Ahmedabad, Gujarat - 380015');
-  const [phone, setPhone] = useState('+91 98250 12345');
-  const [email, setEmail] = useState('sales@videepsolar.com');
+  const [address, setAddress] = useState('SARAVANAMPATTI, COIMBATORE, TAMIL NADU');
+  const [phone, setPhone] = useState('99244010555');
+  const [email, setEmail] = useState('BALRAVI.OPERATIONS@VIDEEPSOLAR.COM');
   const [website, setWebsite] = useState('https://videepsolar.com');
-  const [gstin, setGstin] = useState('24AAACV1234A1Z7');
-  const [pan, setPan] = useState('AAACV1234A');
+  const [gstin, setGstin] = useState('33AWHPJ4746N1Z6');
+  const [pan, setPan] = useState('AWHPJ4746N');
 
   // Bank
-  const [bankName, setBankName] = useState('HDFC Bank Ltd');
-  const [accountNumber, setAccountNumber] = useState('50200088992211');
-  const [ifscCode, setIfscCode] = useState('HDFC0001234');
-  const [branch, setBranch] = useState('Prahlad Nagar Branch, Ahmedabad');
+  const [bankName, setBankName] = useState('KARUR VYSYA BANK');
+  const [accountNumber, setAccountNumber] = useState('1748010000000750');
+  const [ifscCode, setIfscCode] = useState('KVBL0001748');
+  const [branch, setBranch] = useState('SARAVANAMPATTI, COIMBATORE');
 
   // Terms and conditions
   const [termsText, setTermsText] = useState(

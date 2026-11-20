@@ -96,11 +96,35 @@ export const QuotationFivePageViewer: React.FC<QuotationFivePageViewerProps> = (
   const stateSubsidy = quotation.stateSubsidy || 0;
   const netCost = quotation.netCost !== undefined ? quotation.netCost : Math.max(0, grandTotal - (nationalSubsidy + stateSubsidy));
 
-  const company = {
-    address: 'Videep Solar Systems, Coimbatore, TN',
-    phone: '+91 94422 12345',
-    email: 'info@videepsolar.com',
-  };
+  // Dynamic Company, Contact, Location & Bank details
+  const quotationLocation = quotation.quotationLocation || 'COIMBATORE';
+  const companyName = quotation.companyName || 'VIDEEP SOLAR SYSTEMS';
+  const companyAddress = quotation.companyAddress || 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU';
+  const companyGstin = quotation.companyGstin || '33AWHPJ4746N1Z6';
+  const contactPerson = quotation.contactPerson || 'BALRAVI';
+  const contactDesignation = quotation.contactDesignation || 'Operations Head';
+  const contactPhone = quotation.contactPhone || '99244010555';
+  const secondaryPhone = quotation.secondaryPhone || '7010024251';
+  const contactEmail = quotation.contactEmail || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM';
+
+  const bankAccountName = quotation.bankAccountName || 'VIDEEP SOLAR SYSTEMS';
+  const bankAccountNumber = quotation.bankAccountNumber || '1748010000000750';
+  const bankName = quotation.bankName || 'KARUR VYSYA BANK';
+  const bankIfscCode = quotation.bankIfscCode || 'KVBL0001748';
+  const bankBranch = quotation.bankBranch || 'SARAVANAMPATTI, COIMBATORE';
+
+  const normPhone = (contactPhone || '').replace(/\D/g, '');
+  const isCoimbatorePhone = !normPhone || normPhone.endsWith('99244010555') || normPhone === '99244010555';
+
+  const isDefaultCoimbatore = (quotationLocation.toUpperCase() === 'COIMBATORE') &&
+    bankAccountNumber === '1748010000000750' &&
+    bankIfscCode === 'KVBL0001748' &&
+    companyGstin === '33AWHPJ4746N1Z6' &&
+    isCoimbatorePhone;
+
+  const approvedBy = quotation.approvedBy || 'BALRAVI';
+  const managingDirector = quotation.managingDirector || 'K JEYANTHI';
+  const managingDirectorPhone = quotation.managingDirectorPhone || '7010128898';
 
   // BOM quantities & Page 3 overrides
   const p3 = quotation.page3ProductDetails;
@@ -382,19 +406,19 @@ export const QuotationFivePageViewer: React.FC<QuotationFivePageViewerProps> = (
             </View>
 
             {/* COMPANY DETAILS OVERLAYS (Bottom Right, Left 64%, Width 31%) */}
-            <View style={[styles.overlayRow, { top: '88.3%', left: '64%', width: '31%', height: '2.3%' }]}>
+            <View style={[styles.overlayRow, { top: '88.3%', left: '64%', width: '31%', height: '2.3%', backgroundColor: '#FFFFFF', paddingHorizontal: 2 }]}>
               <Text style={[styles.companyText, { fontSize: Math.max(7, 8.5 * fontScale) }]} numberOfLines={1}>
-                {company.address}
+                {companyAddress}
               </Text>
             </View>
-            <View style={[styles.overlayRow, { top: '91.0%', left: '64%', width: '31%', height: '2.3%' }]}>
+            <View style={[styles.overlayRow, { top: '91.0%', left: '64%', width: '31%', height: '2.3%', backgroundColor: '#FFFFFF', paddingHorizontal: 2 }]}>
               <Text style={[styles.companyTextBold, { fontSize: Math.max(7, 8.5 * fontScale) }]} numberOfLines={1}>
-                {company.phone}
+                {contactPerson ? `${contactPerson} (${contactDesignation}): ` : ''}{contactPhone}
               </Text>
             </View>
-            <View style={[styles.overlayRow, { top: '93.7%', left: '64%', width: '31%', height: '2.3%' }]}>
+            <View style={[styles.overlayRow, { top: '93.7%', left: '64%', width: '31%', height: '2.3%', backgroundColor: '#FFFFFF', paddingHorizontal: 2 }]}>
               <Text style={[styles.companyText, { fontSize: Math.max(7, 8.5 * fontScale) }]} numberOfLines={1}>
-                {company.email}
+                {contactEmail}
               </Text>
             </View>
           </View>
@@ -433,92 +457,8 @@ export const QuotationFivePageViewer: React.FC<QuotationFivePageViewerProps> = (
               </Text>
             </View>
 
-            {/* Dynamic Particulars / Product Column Overlays for Solar Modules (Row 1) and Solar Inverter (Row 2) */}
-            <View
-              style={[
-                styles.overlayRow,
-                {
-                  top: '20.21%',
-                  left: '17.2%',
-                  width: '69.8%',
-                  height: '7.62%',
-                  backgroundColor: '#FFFFFF',
-                  paddingHorizontal: 4,
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  alignItems: 'flex-start',
-                }
-              ]}
-            >
-              <Text 
-                style={{
-                  fontFamily: 'OpenSans-Bold',
-                  fontWeight: '700',
-                  color: '#0F172A',
-                  fontSize: Math.max(8.5, 10.5 * fontScale),
-                  lineHeight: Math.max(11, 13 * fontScale),
-                }}
-                numberOfLines={1}
-              >
-                {moduleItem?.productName || 'Solar Modules (Tier-1 DCR TOPCon / Mono PERC)'}
-              </Text>
-              <Text 
-                style={{
-                  fontFamily: 'OpenSans-Regular',
-                  color: '#475569',
-                  fontSize: Math.max(7, 8.5 * fontScale),
-                  lineHeight: Math.max(9, 11 * fontScale),
-                  marginTop: 1,
-                }}
-                numberOfLines={2}
-              >
-                {moduleItem?.description || 'Adani / Waaree / Vikram - High Efficiency Mono Crystalline PV Modules'}
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.overlayRow,
-                {
-                  top: '28.12%',
-                  left: '17.2%',
-                  width: '69.8%',
-                  height: '6.54%',
-                  backgroundColor: '#FFFFFF',
-                  paddingHorizontal: 4,
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  alignItems: 'flex-start',
-                }
-              ]}
-            >
-              <Text 
-                style={{
-                  fontFamily: 'OpenSans-Bold',
-                  fontWeight: '700',
-                  color: '#0F172A',
-                  fontSize: Math.max(8.5, 10.5 * fontScale),
-                  lineHeight: Math.max(11, 13 * fontScale),
-                }}
-                numberOfLines={1}
-              >
-                {inverterItem?.productName || 'Solar Inverter (On-Grid / Hybrid String Inverter)'}
-              </Text>
-              <Text 
-                style={{
-                  fontFamily: 'OpenSans-Regular',
-                  color: '#475569',
-                  fontSize: Math.max(7, 8.5 * fontScale),
-                  lineHeight: Math.max(9, 11 * fontScale),
-                  marginTop: 1,
-                }}
-                numberOfLines={2}
-              >
-                {inverterItem?.description || 'Growatt / Deye / Solis - String Inverter with Dual MPPT & IP65 Protection'}
-              </Text>
-            </View>
-
             {/* Dynamic Quantity Column (All 10 rows with 100% identical Open Sans font, size, weight, and center alignment) */}
+            {/* Master template page3.jpg pre-prints official product names, specifications, brand logos, and photos */}
             {[
               { top: '20.21%', height: '7.62%', text: p3Quantities?.solarModules || `${modulesQty} Nos` },
               { top: '28.12%', height: '6.54%', text: p3Quantities?.solarInverter || `${inverterQty} Nos` },
@@ -566,6 +506,111 @@ export const QuotationFivePageViewer: React.FC<QuotationFivePageViewerProps> = (
         {shouldShowPage(5) && (
           <View style={[styles.pageWrapper, { width: pageWidth, height: pageHeight }]}>
             <Image source={page5Asset} style={styles.pageImage} resizeMode="cover" />
+
+            {/* When default Coimbatore is selected and unmodified, do NOT draw white rectangles over the template.
+                Only draw overlays when NOT default Coimbatore (e.g. Tirunelveli, Chennai, or custom bank details) */}
+            {!isDefaultCoimbatore && (
+              <>
+                {/* Dynamic Bank Details Overlays (Only if bank details changed from default) */}
+                {(bankAccountNumber !== '1748010000000750' || bankIfscCode !== 'KVBL0001748' || bankName !== 'KARUR VYSYA BANK') && (
+                  <>
+                    <View style={[styles.overlayRow, { top: '28.5%', left: '36%', width: '60%', height: '4.2%', backgroundColor: '#FFFFFF', paddingHorizontal: 6, justifyContent: 'center' }]}>
+                      <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(8.5, 11 * fontScale) }} numberOfLines={1}>
+                        {bankAccountName}
+                      </Text>
+                    </View>
+                    <View style={[styles.overlayRow, { top: '32.9%', left: '36%', width: '60%', height: '4.2%', backgroundColor: '#FFFFFF', paddingHorizontal: 6, justifyContent: 'center' }]}>
+                      <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(8.5, 11 * fontScale), letterSpacing: 0.5 }} numberOfLines={1}>
+                        {bankAccountNumber}
+                      </Text>
+                    </View>
+                    <View style={[styles.overlayRow, { top: '37.3%', left: '36%', width: '60%', height: '4.2%', backgroundColor: '#FFFFFF', paddingHorizontal: 6, justifyContent: 'center' }]}>
+                      <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(8.5, 11 * fontScale), letterSpacing: 0.5 }} numberOfLines={1}>
+                        {bankIfscCode}
+                      </Text>
+                    </View>
+                    <View style={[styles.overlayRow, { top: '41.7%', left: '36%', width: '60%', height: '4.2%', backgroundColor: '#FFFFFF', paddingHorizontal: 6, justifyContent: 'center' }]}>
+                      <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(8.5, 11 * fontScale) }} numberOfLines={1}>
+                        {bankName}
+                      </Text>
+                    </View>
+                    <View style={[styles.overlayRow, { top: '46.1%', left: '36%', width: '60%', height: '4.4%', backgroundColor: '#FFFFFF', paddingHorizontal: 6, justifyContent: 'center' }]}>
+                      <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(8, 10.5 * fontScale) }} numberOfLines={1}>
+                        {bankBranch}
+                      </Text>
+                    </View>
+                  </>
+                )}
+
+                {/* Dynamic Contact No Box (Aligned with the two telephone icons) */}
+                <View style={[styles.overlayRow, { top: '56.4%', left: '10.5%', width: '35.0%', height: '7.0%', backgroundColor: '#FFFFFF', paddingHorizontal: 6, flexDirection: 'column', justifyContent: 'center', alignItems: 'flex-start' }]}>
+                  <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7.5, 9.5 * fontScale) }} numberOfLines={1}>
+                    {contactPhone}
+                  </Text>
+                  <Text style={{ fontFamily: 'OpenSans-Regular', color: '#334155', fontSize: Math.max(6.5, 8.5 * fontScale) }} numberOfLines={1}>
+                    {secondaryPhone || `${contactPerson} (${contactDesignation})`}
+                  </Text>
+                </View>
+
+                {/* Dynamic Mail ID Box */}
+                <View style={[styles.overlayRow, { top: '67.0%', left: '10.5%', width: '35.0%', height: '5.5%', backgroundColor: '#FFFFFF', paddingHorizontal: 6, justifyContent: 'center' }]}>
+                  <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7, 8.5 * fontScale) }} numberOfLines={1}>
+                    {contactEmail}
+                  </Text>
+                </View>
+
+                {/* Dynamic Approved By if not Balravi */}
+                {approvedBy && approvedBy.toUpperCase() !== 'BALRAVI' && (
+                  <View style={[styles.overlayRow, { top: '56.0%', left: '54.0%', width: '20.0%', height: '3.5%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7.5, 9.5 * fontScale) }} numberOfLines={1}>
+                      {approvedBy}
+                    </Text>
+                  </View>
+                )}
+
+                {/* Dynamic Managing Director if not K Jeyanthi */}
+                {managingDirector && managingDirector.toUpperCase() !== 'K JEYANTHI' && (
+                  <View style={[styles.overlayRow, { top: '64.8%', left: '54.0%', width: '20.0%', height: '3.5%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7.5, 9.5 * fontScale) }} numberOfLines={1}>
+                      {managingDirector}
+                    </Text>
+                  </View>
+                )}
+
+                {/* Dynamic MD Contact Number if not 7010128898 */}
+                {managingDirectorPhone && managingDirectorPhone.replace(/\D/g, '') !== '7010128898' && (
+                  <View style={[styles.overlayRow, { top: '68.5%', left: '54.0%', width: '20.0%', height: '3.0%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7, 9 * fontScale) }} numberOfLines={1}>
+                      {managingDirectorPhone}
+                    </Text>
+                  </View>
+                )}
+
+                {/* Dynamic Location Pill (VIDEEP SOLAR SYSTEMS {LOCATION}) */}
+                {quotationLocation.toUpperCase() !== 'COIMBATORE' && (
+                  <View style={[styles.overlayRow, { top: '75.2%', left: '13.5%', width: '34.5%', height: '6.8%', backgroundColor: '#F6FAF0', paddingHorizontal: 6, flexDirection: 'column', justifyContent: 'center', alignItems: 'flex-start' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7, 9 * fontScale) }} numberOfLines={1}>
+                      {companyName}
+                    </Text>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '900', color: '#002244', fontSize: Math.max(7.5, 10 * fontScale), textTransform: 'uppercase' }} numberOfLines={1}>
+                      {quotationLocation}
+                    </Text>
+                  </View>
+                )}
+
+                {/* Dynamic GST Pill (GST NO {GSTIN}) */}
+                {companyGstin !== '33AWHPJ4746N1Z6' && (
+                  <View style={[styles.overlayRow, { top: '75.2%', left: '64.5%', width: '30.5%', height: '6.8%', backgroundColor: '#F6FAF0', paddingHorizontal: 6, flexDirection: 'column', justifyContent: 'center', alignItems: 'flex-start' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7, 8.5 * fontScale) }} numberOfLines={1}>
+                      GST NO
+                    </Text>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '900', color: '#002244', fontSize: Math.max(7, 9.5 * fontScale), letterSpacing: 0.5, textTransform: 'uppercase' }} numberOfLines={1}>
+                      {companyGstin}
+                    </Text>
+                  </View>
+                )}
+              </>
+            )}
           </View>
         )}
       </ScrollView>

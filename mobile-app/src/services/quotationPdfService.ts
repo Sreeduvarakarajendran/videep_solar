@@ -267,10 +267,20 @@ function buildPage1TextStream(quotation: Quotation): string {
   stream += `1 0 0 1 ${costXRight - 90} 162 Tm\n(${escapePdfText(formatINR(netCost))}) Tj\n`;
 
   // 5. Company Details Strip (Bottom Right)
-  const compX = 390;
-  stream += `/F2 8 Tf\n0.06 0.09 0.16 rg\n1 0 0 1 ${compX} 98 Tm\n(Videep Solar Systems, Coimbatore, TN) Tj\n`;
-  stream += `1 0 0 1 ${compX} 76 Tm\n(+91 94422 12345) Tj\n`;
-  stream += `/F1 8 Tf\n1 0 0 1 ${compX} 54 Tm\n(info@videepsolar.com) Tj\n`;
+  const quotationLocation = quotation.quotationLocation || 'COIMBATORE';
+  const companyAddress = quotation.companyAddress || `VIDEEP SOLAR SYSTEMS, ${quotationLocation}, TAMIL NADU`;
+  const contactPerson = quotation.contactPerson || 'BALRAVI';
+  const contactDesignation = quotation.contactDesignation || 'Operations Head';
+  const contactPhone = quotation.contactPhone || '99244010555';
+  const contactEmail = quotation.contactEmail || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM';
+
+  const compX = 385;
+  // White mask to cover default template text cleanly
+  stream += 'ET\nq\n1 1 1 rg\n380 45 200 65 re f\nQ\nBT\n';
+  stream += `/F2 8 Tf\n0.06 0.09 0.16 rg\n1 0 0 1 ${compX} 98 Tm\n(${escapePdfText(companyAddress)}) Tj\n`;
+  const contactLine = contactPerson ? `${contactPerson} (${contactDesignation}): ${contactPhone}` : contactPhone;
+  stream += `1 0 0 1 ${compX} 76 Tm\n(${escapePdfText(contactLine)}) Tj\n`;
+  stream += `/F1 8 Tf\n1 0 0 1 ${compX} 54 Tm\n(${escapePdfText(contactEmail)}) Tj\n`;
 
   stream += 'ET\n';
   return stream;
@@ -287,66 +297,142 @@ function buildPage3TextStream(quotation: Quotation): string {
   const moduleItem = quotation.items?.find((it) =>
     it.productName?.toLowerCase().includes('module') || it.productName?.toLowerCase().includes('panel')
   );
-  const modulesQty = moduleItem?.quantity || 7;
+  const modulesQty = quotation.page3ProductDetails?.solarModules?.quantity ?? (moduleItem?.quantity || 7);
 
   const inverterItem = quotation.items?.find((it) =>
     it.productName?.toLowerCase().includes('inverter')
   );
-  const inverterQty = inverterItem?.quantity || 1;
+  const inverterQty = quotation.page3ProductDetails?.solarInverter?.quantity ?? (inverterItem?.quantity || 1);
 
   let stream = '';
 
-  // 1. Draw white background patches over Row 1 and Row 2 Particulars to allow clean dynamic product text
-  stream += 'q\n';
-  stream += '1 1 1 rg\n';
-  stream += '117 740 476 76 re f\n';
-  stream += '117 670 476 65 re f\n';
-  stream += 'Q\n';
-
-  // 2. Text stream
+  // 1. Text stream
   stream += 'BT\n';
 
-  // Dynamic Product Particulars: Solar Modules & Solar Inverter
-  const modTitle = moduleItem?.productName || 'Solar Modules (Tier-1 DCR TOPCon / Mono PERC)';
-  const modDesc = moduleItem?.description || 'Adani / Waaree / Vikram - High Efficiency Mono Crystalline PV Modules';
-  const invTitle = inverterItem?.productName || 'Solar Inverter (On-Grid / Hybrid String Inverter)';
-  const invDesc = inverterItem?.description || 'Growatt / Deye / Solis - String Inverter with Dual MPPT & IP65 Protection';
-
-  stream += `/F2 10 Tf\n0.06 0.09 0.16 rg\n1 0 0 1 120 788 Tm\n(${escapePdfText(modTitle)}) Tj\n`;
-  stream += `/F1 8 Tf\n0.28 0.33 0.41 rg\n1 0 0 1 120 772 Tm\n(${escapePdfText(modDesc)}) Tj\n`;
-
-  stream += `/F2 10 Tf\n0.06 0.09 0.16 rg\n1 0 0 1 120 714 Tm\n(${escapePdfText(invTitle)}) Tj\n`;
-  stream += `/F1 8 Tf\n0.28 0.33 0.41 rg\n1 0 0 1 120 698 Tm\n(${escapePdfText(invDesc)}) Tj\n`;
-
-  // Header Capacity Badge (amber / gold #FFE600, centered seamlessly inside banner gap)
-  // PDF coordinates: (0, 0) at bottom-left, (682, 1024) at top-right
-  // Banner mid-Y in PDF = 1024 - (1024 * (0.105 + 0.043 / 2)) = 1024 - 130 = 894
+  // Header Capacity Badge (amber / gold #FFE600, centered inside banner gap at x = 374 pt, y = 735 pt)
   const approxCapW = cleanCapacity.length * 7;
-  const capX = Math.round(428.5 - approxCapW / 2);
-  stream += `/F2 14 Tf\n1.0 0.90 0.0 rg\n1 0 0 1 ${capX} 894 Tm\n(${escapePdfText(cleanCapacity)}) Tj\n`;
+  const capX = Math.round(374 - approxCapW / 2);
+  stream += `/F2 14 Tf\n1.0 0.90 0.0 rg\n1 0 0 1 ${capX} 735 Tm\n(${escapePdfText(cleanCapacity)}) Tj\n`;
 
-  // Quantities Column (All 10 rows with 100% identical bold 12pt typography, centered at X = 631.5)
-  stream += `/F2 12 Tf\n0.06 0.09 0.16 rg\n`;
+  // Quantities Column (All 10 rows centered at X = 551 pt, vertically centered per row in A4 coordinates)
+  // Master template page3.jpg pre-prints official product names, specifications, brand logos, and photos.
+  stream += `/F2 11 Tf\n0.06 0.09 0.16 rg\n`;
   
   const q = quotation.page3ProductDetails?.quantities;
   const qtyItems = [
-    { y: 1024 - (1024 * (0.2021 + 0.0762 / 2)), text: q?.solarModules || `${modulesQty} Nos` },
-    { y: 1024 - (1024 * (0.2812 + 0.0654 / 2)), text: q?.solarInverter || `${inverterQty} Nos` },
-    { y: 1024 - (1024 * (0.3506 + 0.0732 / 2)), text: q?.acdb || '1 No' },
-    { y: 1024 - (1024 * (0.4268 + 0.0742 / 2)), text: q?.dcdb || '1 No' },
-    { y: 1024 - (1024 * (0.5039 + 0.0732 / 2)), text: q?.lightningArrester || '1 No' },
-    { y: 1024 - (1024 * (0.5811 + 0.0498 / 2)), text: q?.cables || 'As Req' },
-    { y: 1024 - (1024 * (0.6348 + 0.0625 / 2)), text: q?.mountingStructure || cleanCapacity },
-    { y: 1024 - (1024 * (0.7012 + 0.0488 / 2)), text: q?.mc4Connectors || 'As Req' },
-    { y: 1024 - (1024 * (0.7539 + 0.0488 / 2)), text: q?.accessories || 'As Req' },
-    { y: 1024 - (1024 * (0.8066 + 0.0479 / 2)), text: q?.earthing || '3 Nos' },
+    { y: 841.89 * (1 - (0.2021 + 0.0762 / 2)), text: q?.solarModules || `${modulesQty} Nos` },
+    { y: 841.89 * (1 - (0.2812 + 0.0654 / 2)), text: q?.solarInverter || `${inverterQty} Nos` },
+    { y: 841.89 * (1 - (0.3506 + 0.0732 / 2)), text: q?.acdb || '1 No' },
+    { y: 841.89 * (1 - (0.4268 + 0.0742 / 2)), text: q?.dcdb || '1 No' },
+    { y: 841.89 * (1 - (0.5039 + 0.0732 / 2)), text: q?.lightningArrester || '1 No' },
+    { y: 841.89 * (1 - (0.5811 + 0.0498 / 2)), text: q?.cables || 'As Req' },
+    { y: 841.89 * (1 - (0.6348 + 0.0625 / 2)), text: q?.mountingStructure || cleanCapacity },
+    { y: 841.89 * (1 - (0.7012 + 0.0488 / 2)), text: q?.mc4Connectors || 'As Req' },
+    { y: 841.89 * (1 - (0.7539 + 0.0488 / 2)), text: q?.accessories || 'As Req' },
+    { y: 841.89 * (1 - (0.8066 + 0.0479 / 2)), text: q?.earthing || '3 Nos' },
   ];
 
   for (const item of qtyItems) {
     const approxW = item.text.length * 6;
-    const xPos = Math.round(631.5 - approxW / 2);
+    const xPos = Math.round(551 - approxW / 2);
     stream += `1 0 0 1 ${xPos} ${Math.round(item.y - 4)} Tm\n(${escapePdfText(item.text)}) Tj\n`;
   }
+
+  stream += 'ET\n';
+  return stream;
+}
+
+/**
+ * Builds vector text and graphic mask stream for Page 5 overlays (Bank Details, Signatures & UPI)
+ */
+function buildPage5TextStream(quotation: Quotation): string {
+  const quotationLocation = quotation.quotationLocation || 'COIMBATORE';
+  const companyName = quotation.companyName || 'VIDEEP SOLAR SYSTEMS';
+  const companyGstin = quotation.companyGstin || '33AWHPJ4746N1Z6';
+  const contactPerson = quotation.contactPerson || 'BALRAVI';
+  const contactDesignation = quotation.contactDesignation || 'Operations Head';
+  const contactPhone = quotation.contactPhone || '99244010555';
+  const secondaryPhone = quotation.secondaryPhone || '7010024251';
+  const contactEmail = quotation.contactEmail || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM';
+
+  const bankAccountName = quotation.bankAccountName || 'VIDEEP SOLAR SYSTEMS';
+  const bankAccountNumber = quotation.bankAccountNumber || '1748010000000750';
+  const bankName = quotation.bankName || 'KARUR VYSYA BANK';
+  const bankIfscCode = quotation.bankIfscCode || 'KVBL0001748';
+  const bankBranch = quotation.bankBranch || 'SARAVANAMPATTI, COIMBATORE';
+
+  const normPhone = (contactPhone || '').replace(/\D/g, '');
+  const isCoimbatorePhone = !normPhone || normPhone.endsWith('99244010555') || normPhone === '99244010555';
+
+  const isDefaultCoimbatore = (quotationLocation.toUpperCase() === 'COIMBATORE') &&
+    bankAccountNumber === '1748010000000750' &&
+    bankIfscCode === 'KVBL0001748' &&
+    bankName === 'KARUR VYSYA BANK' &&
+    companyGstin === '33AWHPJ4746N1Z6' &&
+    isCoimbatorePhone;
+
+  // When default Coimbatore is selected and unmodified, DO NOT draw white boxes over the template.
+  // The template page5.jpg already has crisp pre-printed Coimbatore bank details, Balravi & K Jeyanthi contacts, and QR code.
+  if (isDefaultCoimbatore) {
+    return '';
+  }
+
+  let stream = '';
+
+  // 1. Draw graphic masks (white rectangles for bank details & contact boxes, light green for pills)
+  stream += 'q\n';
+  // White masks for Bank Details value column
+  stream += '1 1 1 rg\n';
+  stream += '214 566 352 35 re f\n';
+  stream += '214 529 352 35 re f\n';
+  stream += '214 492 352 35 re f\n';
+  stream += '214 455 352 35 re f\n';
+  stream += '214 416 352 37 re f\n';
+
+  // White masks for Contact & Mail boxes
+  stream += '58 308 213 59 re f\n';
+  stream += '58 231 213 46 re f\n';
+
+  // Light green mask (#F6FAF0 = 0.965 0.980 0.941) for Location and GST pills
+  stream += '0.965 0.980 0.941 rg\n';
+  stream += '80 151 205 57 re f\n';
+  stream += '384 151 182 57 re f\n';
+  stream += 'Q\n';
+
+  // 2. Vector Text Overlays
+  stream += 'BT\n';
+
+  // Bank Details Values (Dark Navy #002244 = 0.0 0.133 0.267 rg)
+  stream += `/F2 10.5 Tf\n0.0 0.133 0.267 rg\n`;
+  stream += `1 0 0 1 220 581 Tm\n(${escapePdfText(bankAccountName)}) Tj\n`;
+  stream += `1 0 0 1 220 544 Tm\n(${escapePdfText(bankAccountNumber)}) Tj\n`;
+  stream += `1 0 0 1 220 507 Tm\n(${escapePdfText(bankIfscCode)}) Tj\n`;
+  stream += `1 0 0 1 220 470 Tm\n(${escapePdfText(bankName)}) Tj\n`;
+  stream += `/F2 9.5 Tf\n`;
+  stream += `1 0 0 1 220 432 Tm\n(${escapePdfText(bankBranch)}) Tj\n`;
+
+  // Contact Box
+  stream += `/F2 10 Tf\n0.0 0.133 0.267 rg\n`;
+  stream += `1 0 0 1 65 346 Tm\n(${escapePdfText(contactPhone)}) Tj\n`;
+  stream += `/F1 8.5 Tf\n0.39 0.45 0.55 rg\n`;
+  const subContact = secondaryPhone || (contactPerson ? `${contactPerson} (${contactDesignation})` : '');
+  stream += `1 0 0 1 65 321 Tm\n(${escapePdfText(subContact)}) Tj\n`;
+
+  // Mail Box
+  stream += `/F2 9 Tf\n0.0 0.133 0.267 rg\n`;
+  stream += `1 0 0 1 65 252 Tm\n(${escapePdfText(contactEmail)}) Tj\n`;
+
+  // Location Pill
+  stream += `/F2 9 Tf\n0.0 0.133 0.267 rg\n`;
+  stream += `1 0 0 1 88 189 Tm\n(${escapePdfText(companyName)}) Tj\n`;
+  stream += `/F2 10.5 Tf\n`;
+  stream += `1 0 0 1 88 164 Tm\n(${escapePdfText(quotationLocation.toUpperCase())}) Tj\n`;
+
+  // GST Pill
+  stream += `/F2 8.5 Tf\n0.0 0.133 0.267 rg\n`;
+  stream += `1 0 0 1 392 189 Tm\n(GST NO) Tj\n`;
+  stream += `/F2 10 Tf\n`;
+  stream += `1 0 0 1 392 164 Tm\n(${escapePdfText(companyGstin.toUpperCase())}) Tj\n`;
 
   stream += 'ET\n';
   return stream;
@@ -495,6 +581,7 @@ export const quotationPdfService = {
         width: 682,
         height: 1024,
         jpegBytes: base64ToUint8(loadedAssets.page5),
+        textStream: buildPage5TextStream(quotation),
       });
     }
 

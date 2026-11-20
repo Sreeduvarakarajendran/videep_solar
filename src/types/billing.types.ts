@@ -169,6 +169,31 @@ export interface Quotation {
   salesOrderId?: string; // Set when accepted and converted to Sales Order
   pdfStorageUrl?: string;
 
+  // Configurable & Editable Company, Location & Bank Details
+  quotationLocation?: string;
+  companyName?: string;
+  companyAddress?: string;
+  companyGstin?: string;
+  companyPan?: string;
+  contactPerson?: string;
+  contactDesignation?: string;
+  contactPhone?: string;
+  secondaryPhone?: string;
+  contactEmail?: string;
+  approvedBy?: string;
+  managingDirector?: string;
+  managingDirectorPhone?: string;
+  companyProfileSnapshot?: any;
+  bankAccountName?: string;
+  bankAccountNumber?: string;
+  bankName?: string;
+  bankIfscCode?: string;
+  bankBranch?: string;
+  paymentTerms?: string;
+  deliveryTerms?: string;
+  warrantyTerms?: string;
+  validityDays?: number;
+
   // Extended CPQ, Versioning & Approval fields
   version?: number;
   quotationVersion?: number;

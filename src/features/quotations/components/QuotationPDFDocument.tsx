@@ -21,13 +21,35 @@ export const QuotationPDFDocument: React.FC<QuotationPDFDocumentProps> = ({
   template,
   activePage = 0,
 }) => {
-  const company = template?.companyInfo || {
-    name: 'VIDEEP SOLAR SYSTEMS',
-    address: 'Saravanampatti, Coimbatore, Tamil Nadu',
-    phone: '99244010555 / 7010024251',
-    email: 'balravi.operations@videepsolar.com',
-    gstin: '33AWHPJ4746N1Z6',
-  };
+  const quotationLocation = quotation.quotationLocation || 'COIMBATORE';
+  const companyName = quotation.companyName || template?.companyInfo?.name || 'VIDEEP SOLAR SYSTEMS';
+  const companyAddress = quotation.companyAddress || template?.companyInfo?.address || 'SARAVANAMPATTI, COIMBATORE, TAMIL NADU';
+  const companyGstin = quotation.companyGstin || template?.companyInfo?.gstin || '33AWHPJ4746N1Z6';
+  const contactPerson = quotation.contactPerson || 'BALRAVI';
+  const contactDesignation = quotation.contactDesignation || 'Operations';
+  const contactPhone = quotation.contactPhone || template?.companyInfo?.phone || '99244010555';
+  const secondaryPhone = quotation.secondaryPhone || '7010024251';
+  const contactEmail = quotation.contactEmail || template?.companyInfo?.email || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM';
+  const approvedBy = quotation.approvedBy || 'BALRAVI';
+  const managingDirector = quotation.managingDirector || 'K JEYANTHI';
+  const managingDirectorPhone = quotation.managingDirectorPhone || '7010128898';
+
+  const bankAccountName = quotation.bankAccountName || template?.companyInfo?.bankDetails?.accountName || 'VIDEEP SOLAR SYSTEMS';
+  const bankAccountNumber = quotation.bankAccountNumber || template?.companyInfo?.bankDetails?.accountNumber || '1748010000000750';
+  const bankName = quotation.bankName || template?.companyInfo?.bankDetails?.bankName || 'KARUR VYSYA BANK';
+  const bankIfscCode = quotation.bankIfscCode || template?.companyInfo?.bankDetails?.ifscCode || 'KVBL0001748';
+  const bankBranch = quotation.bankBranch || template?.companyInfo?.bankDetails?.branch || 'SARAVANAMPATTI, COIMBATORE';
+
+  // Check if current quotation matches the default pre-printed Coimbatore profile on page5.jpg
+  const normPhone = (contactPhone || '').replace(/\D/g, '');
+  const isCoimbatorePhone = !normPhone || normPhone.endsWith('99244010555') || normPhone === '99244010555';
+
+  const isDefaultCoimbatore = (quotationLocation.toUpperCase() === 'COIMBATORE') &&
+    bankAccountNumber === '1748010000000750' &&
+    bankIfscCode === 'KVBL0001748' &&
+    bankName === 'KARUR VYSYA BANK' &&
+    companyGstin === '33AWHPJ4746N1Z6' &&
+    isCoimbatorePhone;
 
   // Derive dynamic values
   const customerName = sanitizeText(quotation.customerName || 'Client Name');
@@ -202,13 +224,13 @@ export const QuotationPDFDocument: React.FC<QuotationPDFDocumentProps> = ({
 
           {/* Dynamic Overlay 4: COMPANY DETAILS (Bottom Right) */}
           <div className="absolute top-[88.3%] left-[64%] w-[31%] h-[2.3%] flex items-center text-slate-900 font-semibold text-[8px] sm:text-[10px] truncate font-sans">
-            <span>{company.address}</span>
+            <span>{companyAddress}</span>
           </div>
           <div className="absolute top-[91.0%] left-[64%] w-[31%] h-[2.3%] flex items-center font-sans font-bold text-slate-900 text-[8px] sm:text-[10px] truncate">
-            <span>{company.phone}</span>
+            <span>{contactPerson ? `${contactPerson} (${contactDesignation}): ` : ''}{contactPhone}</span>
           </div>
           <div className="absolute top-[93.7%] left-[64%] w-[31%] h-[2.3%] flex items-center text-slate-900 font-medium text-[8px] sm:text-[10px] truncate font-sans">
-            <span>{company.email}</span>
+            <span>{contactEmail}</span>
           </div>
         </div>
       )}
@@ -248,34 +270,8 @@ export const QuotationPDFDocument: React.FC<QuotationPDFDocumentProps> = ({
             <span>{plantSize.toUpperCase().includes('KW') ? plantSize : `${plantSize} kW`}</span>
           </div>
 
-          {/* Custom Page 3 Product Details Overlays for Modules & Inverter if specified */}
-          {p3?.solarModules && (
-            <div className="absolute top-[20.21%] left-[17.5%] w-[68%] h-[7.62%] flex items-center px-2 bg-white/95 text-[10px] sm:text-[11px] text-slate-900 pointer-events-none select-none font-sans overflow-hidden">
-              <div className="flex-1 pr-2 leading-tight">
-                <span className="font-bold text-slate-950 block truncate">
-                  {p3.solarModules.productName || 'Solar Modules'} {p3.solarModules.brand ? `(${p3.solarModules.brand})` : ''}
-                </span>
-                <span className="text-[9px] sm:text-[10px] text-slate-700 block truncate">
-                  {p3.solarModules.specifications || `${p3.solarModules.brand || ''} - ${p3.solarModules.model || ''} ${p3.solarModules.wattage || ''}`.trim()}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {p3?.solarInverter && (
-            <div className="absolute top-[28.12%] left-[17.5%] w-[68%] h-[6.54%] flex items-center px-2 bg-white/95 text-[10px] sm:text-[11px] text-slate-900 pointer-events-none select-none font-sans overflow-hidden">
-              <div className="flex-1 pr-2 leading-tight">
-                <span className="font-bold text-slate-950 block truncate">
-                  {p3.solarInverter.productName || 'Solar Inverter'} {p3.solarInverter.brand ? `(${p3.solarInverter.brand})` : ''}
-                </span>
-                <span className="text-[9px] sm:text-[10px] text-slate-700 block truncate">
-                  {p3.solarInverter.specifications || `${p3.solarInverter.brand || ''} - ${p3.solarInverter.capacity || ''} ${p3.solarInverter.model || ''}`.trim()}
-                </span>
-              </div>
-            </div>
-          )}
-
           {/* Dynamic Quantity Column (All 10 rows with 100% identical Open Sans font, size, weight, and center alignment) */}
+          {/* Master template page3.jpg pre-prints official product names, specifications, brand logos, and photos */}
           {[
             { top: '20.21%', height: '7.62%', text: `${modulesQty} Nos` },
             { top: '28.12%', height: '6.54%', text: `${inverterQty} Nos` },
@@ -290,7 +286,7 @@ export const QuotationPDFDocument: React.FC<QuotationPDFDocumentProps> = ({
           ].map((item, idx) => (
             <div 
               key={idx}
-              className="absolute left-[87.83%] w-[9.53%] flex items-center justify-center font-semibold text-slate-900 text-[11px] sm:text-[12.5px] tracking-tight leading-none pointer-events-none select-none font-sans"
+              className="absolute left-[87.83%] w-[9.53%] flex items-center justify-center font-bold text-slate-900 text-[11px] sm:text-[12.5px] tracking-tight leading-none pointer-events-none select-none font-sans"
               style={{ top: item.top, height: item.height }}
             >
               <span>{item.text}</span>
@@ -328,6 +324,91 @@ export const QuotationPDFDocument: React.FC<QuotationPDFDocumentProps> = ({
             alt="Quotation Page 5 - Bank Details & Signatures" 
             className="w-full h-full object-contain pointer-events-none"
           />
+
+          {/* When default Coimbatore profile is selected and unmodified, DO NOT draw white rectangles over the template.
+              Only draw overlays when NOT default Coimbatore (e.g. Tirunelveli, Chennai, or custom bank details) */}
+          {!isDefaultCoimbatore && (
+            <>
+              {/* Dynamic Bank Details Overlays (Only if bank details changed from default) */}
+              {(bankAccountNumber !== '1748010000000750' || bankIfscCode !== 'KVBL0001748' || bankName !== 'KARUR VYSYA BANK') && (
+                <>
+                  <div className="absolute top-[28.5%] left-[36%] w-[60%] h-[4.2%] flex items-center px-2 bg-white font-sans font-bold text-[#002244] text-[11px] sm:text-[13px] truncate">
+                    <span>{bankAccountName}</span>
+                  </div>
+                  <div className="absolute top-[32.9%] left-[36%] w-[60%] h-[4.2%] flex items-center px-2 bg-white font-sans font-bold text-[#002244] text-[11px] sm:text-[13px] tracking-wide truncate">
+                    <span>{bankAccountNumber}</span>
+                  </div>
+                  <div className="absolute top-[37.3%] left-[36%] w-[60%] h-[4.2%] flex items-center px-2 bg-white font-sans font-bold text-[#002244] text-[11px] sm:text-[13px] tracking-wider truncate">
+                    <span>{bankIfscCode}</span>
+                  </div>
+                  <div className="absolute top-[41.7%] left-[36%] w-[60%] h-[4.2%] flex items-center px-2 bg-white font-sans font-bold text-[#002244] text-[11px] sm:text-[13px] truncate">
+                    <span>{bankName}</span>
+                  </div>
+                  <div className="absolute top-[46.1%] left-[36%] w-[60%] h-[4.4%] flex items-center px-2 bg-white font-sans font-bold text-[#002244] text-[10px] sm:text-[12px] truncate">
+                    <span>{bankBranch}</span>
+                  </div>
+                </>
+              )}
+
+              {/* Dynamic Contact No Box (Aligned with the two telephone icons) */}
+              <div className="absolute top-[56.4%] left-[10.5%] w-[35.0%] h-[7.0%] flex flex-col justify-center px-2 bg-white font-sans font-bold text-[#002244] text-[10px] sm:text-[11.5px] space-y-0.5">
+                <span className="truncate">{contactPhone}</span>
+                <span className="text-[9px] sm:text-[10px] text-slate-700 font-medium truncate">
+                  {secondaryPhone || `${contactPerson} (${contactDesignation})`}
+                </span>
+              </div>
+
+              {/* Dynamic Mail ID Box */}
+              <div className="absolute top-[67.0%] left-[10.5%] w-[35.0%] h-[5.5%] flex items-center px-2 bg-white font-sans font-bold text-[#002244] text-[9px] sm:text-[10.5px] truncate">
+                <span className="truncate">{contactEmail}</span>
+              </div>
+
+              {/* Dynamic Approved By if not Balravi */}
+              {approvedBy && approvedBy.toUpperCase() !== 'BALRAVI' && (
+                <div className="absolute top-[56.0%] left-[54.0%] w-[20.0%] h-[3.5%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[10px] sm:text-[11.5px] truncate">
+                  <span>{approvedBy}</span>
+                </div>
+              )}
+
+              {/* Dynamic Managing Director if not K Jeyanthi */}
+              {managingDirector && managingDirector.toUpperCase() !== 'K JEYANTHI' && (
+                <div className="absolute top-[64.8%] left-[54.0%] w-[20.0%] h-[3.5%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[10px] sm:text-[11.5px] truncate">
+                  <span>{managingDirector}</span>
+                </div>
+              )}
+
+              {/* Dynamic MD Contact Number if not 7010128898 */}
+              {managingDirectorPhone && managingDirectorPhone.replace(/\D/g, '') !== '7010128898' && (
+                <div className="absolute top-[68.5%] left-[54.0%] w-[20.0%] h-[3.0%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[9.5px] sm:text-[11px] truncate">
+                  <span>{managingDirectorPhone}</span>
+                </div>
+              )}
+
+              {/* Dynamic Location Pill (VIDEEP SOLAR SYSTEMS {LOCATION}) */}
+              {quotationLocation.toUpperCase() !== 'COIMBATORE' && (
+                <div className="absolute top-[75.2%] left-[13.5%] w-[34.5%] h-[6.8%] flex flex-col justify-center px-2 bg-[#F6FAF0] font-sans overflow-hidden">
+                  <span className="text-[9.5px] sm:text-[10.5px] font-bold text-[#002244] tracking-tight truncate leading-tight">
+                    {companyName}
+                  </span>
+                  <span className="text-[10px] sm:text-[11.5px] font-extrabold text-[#002244] tracking-normal uppercase truncate leading-tight">
+                    {quotationLocation}
+                  </span>
+                </div>
+              )}
+
+              {/* Dynamic GST Pill (GST NO {GSTIN}) */}
+              {companyGstin !== '33AWHPJ4746N1Z6' && (
+                <div className="absolute top-[75.2%] left-[64.5%] w-[30.5%] h-[6.8%] flex flex-col justify-center px-2 bg-[#F6FAF0] font-sans overflow-hidden">
+                  <span className="text-[9px] sm:text-[10px] font-bold text-[#002244] tracking-tight truncate leading-tight">
+                    GST NO
+                  </span>
+                  <span className="text-[9.5px] sm:text-[11px] font-extrabold text-[#002244] tracking-wider uppercase truncate leading-tight">
+                    {companyGstin}
+                  </span>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>
