@@ -59,7 +59,9 @@ console.log('\n--- SCENARIO 4: Verify Tirunelveli details ---');
 assert(tnv?.contactPerson === 'Sakthikumaran', 'Tirunelveli Contact is Sakthikumaran');
 assert(tnv?.designation === 'Sales Head', 'Designation is Sales Head');
 assert(tnv?.phone === '9566777436', 'Phone is 9566777436');
+assert(tnv?.secondaryPhone === '7010024251', 'Secondary phone is 7010024251');
 assert(tnv?.email === 'sakthikumaran.saleshead@videepsolar.com', 'Email is sakthikumaran.saleshead@videepsolar.com');
+assert(tnv?.approvedBy === 'Sakthikumaran', 'Approved By is Sakthikumaran');
 assert(tnv?.address.includes('TIRUNELVELI'), 'Address is Tirunelveli location');
 assert(tnv?.bankDetails?.branch === 'SARAVANAMPATTI, COIMBATORE', 'Bank Branch strictly invariant (SARAVANAMPATTI, COIMBATORE)');
 

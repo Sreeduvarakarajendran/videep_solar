@@ -542,36 +542,40 @@ export const QuotationFivePageViewer: React.FC<QuotationFivePageViewerProps> = (
                   </>
                 )}
 
-                {/* Dynamic Contact No Box (Aligned with the two telephone icons) */}
-                <View style={[styles.overlayRow, { top: '56.4%', left: '10.5%', width: '35.0%', height: '7.0%', backgroundColor: '#FFFFFF', paddingHorizontal: 6, flexDirection: 'column', justifyContent: 'center', alignItems: 'flex-start' }]}>
-                  <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7.5, 9.5 * fontScale) }} numberOfLines={1}>
+                {/* Dynamic Contact No - Row 1 aligned with Phone Icon 1 */}
+                <View style={[styles.overlayRow, { top: '57.3%', left: '11.8%', width: '33.0%', height: '2.5%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                  <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(8, 10 * fontScale) }} numberOfLines={1}>
                     {contactPhone}
-                  </Text>
-                  <Text style={{ fontFamily: 'OpenSans-Regular', color: '#334155', fontSize: Math.max(6.5, 8.5 * fontScale) }} numberOfLines={1}>
-                    {secondaryPhone || `${contactPerson} (${contactDesignation})`}
                   </Text>
                 </View>
 
-                {/* Dynamic Mail ID Box */}
-                <View style={[styles.overlayRow, { top: '67.0%', left: '10.5%', width: '35.0%', height: '5.5%', backgroundColor: '#FFFFFF', paddingHorizontal: 6, justifyContent: 'center' }]}>
-                  <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7, 8.5 * fontScale) }} numberOfLines={1}>
+                {/* Dynamic Contact No - Row 2 aligned with Phone Icon 2 */}
+                <View style={[styles.overlayRow, { top: '60.5%', left: '11.8%', width: '33.0%', height: '2.5%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                  <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(8, 10 * fontScale) }} numberOfLines={1}>
+                    {secondaryPhone || '7010024251'}
+                  </Text>
+                </View>
+
+                {/* Dynamic Mail ID Box (Mask email text area only, preserving pre-printed green header & envelope icon) */}
+                <View style={[styles.overlayRow, { top: '68.8%', left: '11.2%', width: '33.5%', height: '2.8%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                  <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7.5, 9.5 * fontScale) }} numberOfLines={1}>
                     {contactEmail}
                   </Text>
                 </View>
 
-                {/* Dynamic Approved By if not Balravi */}
+                {/* Dynamic Approved By if not default Balravi */}
                 {approvedBy && approvedBy.toUpperCase() !== 'BALRAVI' && (
-                  <View style={[styles.overlayRow, { top: '56.0%', left: '54.0%', width: '20.0%', height: '3.5%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
-                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7.5, 9.5 * fontScale) }} numberOfLines={1}>
+                  <View style={[styles.overlayRow, { top: '57.1%', left: '54.8%', width: '20.0%', height: '2.6%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(8, 10 * fontScale) }} numberOfLines={1}>
                       {approvedBy}
                     </Text>
                   </View>
                 )}
 
-                {/* Dynamic Managing Director if not K Jeyanthi */}
+                {/* Dynamic Managing Director if not default K Jeyanthi */}
                 {managingDirector && managingDirector.toUpperCase() !== 'K JEYANTHI' && (
-                  <View style={[styles.overlayRow, { top: '64.8%', left: '54.0%', width: '20.0%', height: '3.5%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
-                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7.5, 9.5 * fontScale) }} numberOfLines={1}>
+                  <View style={[styles.overlayRow, { top: '64.8%', left: '54.8%', width: '20.0%', height: '2.6%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(8, 10 * fontScale) }} numberOfLines={1}>
                       {managingDirector}
                     </Text>
                   </View>
@@ -579,32 +583,35 @@ export const QuotationFivePageViewer: React.FC<QuotationFivePageViewerProps> = (
 
                 {/* Dynamic MD Contact Number if not 7010128898 */}
                 {managingDirectorPhone && managingDirectorPhone.replace(/\D/g, '') !== '7010128898' && (
-                  <View style={[styles.overlayRow, { top: '68.5%', left: '54.0%', width: '20.0%', height: '3.0%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
-                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7, 9 * fontScale) }} numberOfLines={1}>
+                  <View style={[styles.overlayRow, { top: '68.5%', left: '54.8%', width: '20.0%', height: '2.6%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7.5, 9.5 * fontScale) }} numberOfLines={1}>
                       {managingDirectorPhone}
                     </Text>
                   </View>
                 )}
 
-                {/* Dynamic Location Pill (VIDEEP SOLAR SYSTEMS {LOCATION}) */}
-                {quotationLocation.toUpperCase() !== 'COIMBATORE' && (
-                  <View style={[styles.overlayRow, { top: '75.2%', left: '13.5%', width: '34.5%', height: '6.8%', backgroundColor: '#F6FAF0', paddingHorizontal: 6, flexDirection: 'column', justifyContent: 'center', alignItems: 'flex-start' }]}>
-                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7, 9 * fontScale) }} numberOfLines={1}>
+                {/* Dynamic Location Pill - Line 1 only if company name changed from default */}
+                {companyName && companyName.toUpperCase() !== 'VIDEEP SOLAR SYSTEMS' && (
+                  <View style={[styles.overlayRow, { top: '76.0%', left: '13.8%', width: '21.0%', height: '2.0%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7.5, 9 * fontScale) }} numberOfLines={1}>
                       {companyName}
                     </Text>
-                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '900', color: '#002244', fontSize: Math.max(7.5, 10 * fontScale), textTransform: 'uppercase' }} numberOfLines={1}>
+                  </View>
+                )}
+
+                {/* Dynamic Location Pill - Mask ONLY Line 2 (COIMBATORE -> {LOCATION}) with white background */}
+                {quotationLocation.toUpperCase() !== 'COIMBATORE' && (
+                  <View style={[styles.overlayRow, { top: '78.0%', left: '13.8%', width: '21.0%', height: '2.0%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '900', color: '#002244', fontSize: Math.max(8, 9.5 * fontScale), textTransform: 'uppercase' }} numberOfLines={1}>
                       {quotationLocation}
                     </Text>
                   </View>
                 )}
 
-                {/* Dynamic GST Pill (GST NO {GSTIN}) */}
-                {companyGstin !== '33AWHPJ4746N1Z6' && (
-                  <View style={[styles.overlayRow, { top: '75.2%', left: '64.5%', width: '30.5%', height: '6.8%', backgroundColor: '#F6FAF0', paddingHorizontal: 6, flexDirection: 'column', justifyContent: 'center', alignItems: 'flex-start' }]}>
-                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '700', color: '#002244', fontSize: Math.max(7, 8.5 * fontScale) }} numberOfLines={1}>
-                      GST NO
-                    </Text>
-                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '900', color: '#002244', fontSize: Math.max(7, 9.5 * fontScale), letterSpacing: 0.5, textTransform: 'uppercase' }} numberOfLines={1}>
+                {/* Dynamic GST Pill - Mask ONLY Line 2 if GSTIN was customized from default 33AWHPJ4746N1Z6 */}
+                {companyGstin && companyGstin.replace(/\s+/g, '').toUpperCase() !== '33AWHPJ4746N1Z6' && (
+                  <View style={[styles.overlayRow, { top: '78.0%', left: '64.5%', width: '22.0%', height: '2.0%', backgroundColor: '#FFFFFF', paddingHorizontal: 4, justifyContent: 'center' }]}>
+                    <Text style={{ fontFamily: 'OpenSans-Bold', fontWeight: '900', color: '#002244', fontSize: Math.max(7.5, 9 * fontScale), letterSpacing: 0.5, textTransform: 'uppercase' }} numberOfLines={1}>
                       {companyGstin}
                     </Text>
                   </View>

@@ -350,61 +350,60 @@ export const QuotationPDFDocument: React.FC<QuotationPDFDocumentProps> = ({
                 </>
               )}
 
-              {/* Dynamic Contact No Box (Aligned with the two telephone icons) */}
-              <div className="absolute top-[56.4%] left-[10.5%] w-[35.0%] h-[7.0%] flex flex-col justify-center px-2 bg-white font-sans font-bold text-[#002244] text-[10px] sm:text-[11.5px] space-y-0.5">
+              {/* Dynamic Contact No - Row 1 aligned with Phone Icon 1 */}
+              <div className="absolute top-[57.3%] left-[11.8%] w-[33.0%] h-[2.5%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[10.5px] sm:text-[12px] truncate">
                 <span className="truncate">{contactPhone}</span>
-                <span className="text-[9px] sm:text-[10px] text-slate-700 font-medium truncate">
-                  {secondaryPhone || `${contactPerson} (${contactDesignation})`}
-                </span>
               </div>
 
-              {/* Dynamic Mail ID Box */}
-              <div className="absolute top-[67.0%] left-[10.5%] w-[35.0%] h-[5.5%] flex items-center px-2 bg-white font-sans font-bold text-[#002244] text-[9px] sm:text-[10.5px] truncate">
+              {/* Dynamic Contact No - Row 2 aligned with Phone Icon 2 */}
+              <div className="absolute top-[60.5%] left-[11.8%] w-[33.0%] h-[2.5%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[10.5px] sm:text-[12px] truncate">
+                <span className="truncate">{secondaryPhone || '7010024251'}</span>
+              </div>
+
+              {/* Dynamic Mail ID Box (Mask email text area only, preserving pre-printed green header & envelope icon) */}
+              <div className="absolute top-[68.8%] left-[11.2%] w-[33.5%] h-[2.8%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[9.5px] sm:text-[10.5px] truncate">
                 <span className="truncate">{contactEmail}</span>
               </div>
 
-              {/* Dynamic Approved By if not Balravi */}
+              {/* Dynamic Approved By if not default Balravi */}
               {approvedBy && approvedBy.toUpperCase() !== 'BALRAVI' && (
-                <div className="absolute top-[56.0%] left-[54.0%] w-[20.0%] h-[3.5%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[10px] sm:text-[11.5px] truncate">
-                  <span>{approvedBy}</span>
+                <div className="absolute top-[57.1%] left-[54.8%] w-[20.0%] h-[2.6%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[10.5px] sm:text-[12px] truncate">
+                  <span className="truncate">{approvedBy}</span>
                 </div>
               )}
 
               {/* Dynamic Managing Director if not K Jeyanthi */}
               {managingDirector && managingDirector.toUpperCase() !== 'K JEYANTHI' && (
-                <div className="absolute top-[64.8%] left-[54.0%] w-[20.0%] h-[3.5%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[10px] sm:text-[11.5px] truncate">
-                  <span>{managingDirector}</span>
+                <div className="absolute top-[64.8%] left-[54.8%] w-[20.0%] h-[2.6%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[10.5px] sm:text-[12px] truncate">
+                  <span className="truncate">{managingDirector}</span>
                 </div>
               )}
 
               {/* Dynamic MD Contact Number if not 7010128898 */}
               {managingDirectorPhone && managingDirectorPhone.replace(/\D/g, '') !== '7010128898' && (
-                <div className="absolute top-[68.5%] left-[54.0%] w-[20.0%] h-[3.0%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[9.5px] sm:text-[11px] truncate">
-                  <span>{managingDirectorPhone}</span>
+                <div className="absolute top-[68.5%] left-[54.8%] w-[20.0%] h-[2.6%] flex items-center px-1 bg-white font-sans font-bold text-[#002244] text-[10px] sm:text-[11.5px] truncate">
+                  <span className="truncate">{managingDirectorPhone}</span>
                 </div>
               )}
 
-              {/* Dynamic Location Pill (VIDEEP SOLAR SYSTEMS {LOCATION}) */}
+              {/* Dynamic Location Pill - Line 1 (only if company name changed from default VIDEEP SOLAR SYSTEMS) */}
+              {companyName && companyName.toUpperCase() !== 'VIDEEP SOLAR SYSTEMS' && (
+                <div className="absolute top-[76.0%] left-[13.8%] w-[21.0%] h-[2.0%] flex items-center bg-white font-sans font-bold text-[#002244] text-[9.5px] sm:text-[10.5px] uppercase tracking-wide truncate">
+                  <span className="truncate">{companyName}</span>
+                </div>
+              )}
+
+              {/* Dynamic Location Pill - Mask ONLY Line 2 (COIMBATORE -> {LOCATION}) with white background, leaving Line 1 VIDEEP SOLAR SYSTEMS, pin icon, and pill borders 100% original */}
               {quotationLocation.toUpperCase() !== 'COIMBATORE' && (
-                <div className="absolute top-[75.2%] left-[13.5%] w-[34.5%] h-[6.8%] flex flex-col justify-center px-2 bg-[#F6FAF0] font-sans overflow-hidden">
-                  <span className="text-[9.5px] sm:text-[10.5px] font-bold text-[#002244] tracking-tight truncate leading-tight">
-                    {companyName}
-                  </span>
-                  <span className="text-[10px] sm:text-[11.5px] font-extrabold text-[#002244] tracking-normal uppercase truncate leading-tight">
-                    {quotationLocation}
-                  </span>
+                <div className="absolute top-[78.0%] left-[13.8%] w-[21.0%] h-[2.0%] flex items-center bg-white font-sans font-extrabold text-[#002244] text-[10px] sm:text-[11.5px] uppercase tracking-wide truncate">
+                  <span className="truncate">{quotationLocation}</span>
                 </div>
               )}
 
-              {/* Dynamic GST Pill (GST NO {GSTIN}) */}
-              {companyGstin !== '33AWHPJ4746N1Z6' && (
-                <div className="absolute top-[75.2%] left-[64.5%] w-[30.5%] h-[6.8%] flex flex-col justify-center px-2 bg-[#F6FAF0] font-sans overflow-hidden">
-                  <span className="text-[9px] sm:text-[10px] font-bold text-[#002244] tracking-tight truncate leading-tight">
-                    GST NO
-                  </span>
-                  <span className="text-[9.5px] sm:text-[11px] font-extrabold text-[#002244] tracking-wider uppercase truncate leading-tight">
-                    {companyGstin}
-                  </span>
+              {/* Dynamic GST Pill - Mask ONLY Line 2 if GSTIN was customized from default 33AWHPJ4746N1Z6 */}
+              {companyGstin && companyGstin.replace(/\s+/g, '').toUpperCase() !== '33AWHPJ4746N1Z6' && (
+                <div className="absolute top-[78.0%] left-[64.5%] w-[22.0%] h-[2.0%] flex items-center bg-white font-sans font-extrabold text-[#002244] text-[9.5px] sm:text-[11px] uppercase tracking-wide truncate">
+                  <span className="truncate">{companyGstin}</span>
                 </div>
               )}
             </>

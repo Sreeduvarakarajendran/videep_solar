@@ -354,6 +354,9 @@ function buildPage5TextStream(quotation: Quotation): string {
   const contactPhone = quotation.contactPhone || '99244010555';
   const secondaryPhone = quotation.secondaryPhone || '7010024251';
   const contactEmail = quotation.contactEmail || 'BALRAVI.OPERATIONS@VIDEEPSOLAR.COM';
+  const approvedBy = quotation.approvedBy || '';
+  const managingDirector = quotation.managingDirector || '';
+  const managingDirectorPhone = quotation.managingDirectorPhone || '';
 
   const bankAccountName = quotation.bankAccountName || 'VIDEEP SOLAR SYSTEMS';
   const bankAccountNumber = quotation.bankAccountNumber || '1748010000000750';
@@ -363,12 +366,14 @@ function buildPage5TextStream(quotation: Quotation): string {
 
   const normPhone = (contactPhone || '').replace(/\D/g, '');
   const isCoimbatorePhone = !normPhone || normPhone.endsWith('99244010555') || normPhone === '99244010555';
+  const normGstin = (companyGstin || '').replace(/\s+/g, '').toUpperCase();
+  const isDefaultGstin = !normGstin || normGstin === '33AWHPJ4746N1Z6';
 
   const isDefaultCoimbatore = (quotationLocation.toUpperCase() === 'COIMBATORE') &&
     bankAccountNumber === '1748010000000750' &&
     bankIfscCode === 'KVBL0001748' &&
     bankName === 'KARUR VYSYA BANK' &&
-    companyGstin === '33AWHPJ4746N1Z6' &&
+    isDefaultGstin &&
     isCoimbatorePhone;
 
   // When default Coimbatore is selected and unmodified, DO NOT draw white boxes over the template.
@@ -379,60 +384,118 @@ function buildPage5TextStream(quotation: Quotation): string {
 
   let stream = '';
 
-  // 1. Draw graphic masks (white rectangles for bank details & contact boxes, light green for pills)
+  // 1. Draw graphic masks (pure white #ffffff = 1 1 1 rg)
   stream += 'q\n';
-  // White masks for Bank Details value column
   stream += '1 1 1 rg\n';
-  stream += '214 566 352 35 re f\n';
-  stream += '214 529 352 35 re f\n';
-  stream += '214 492 352 35 re f\n';
-  stream += '214 455 352 35 re f\n';
-  stream += '214 416 352 37 re f\n';
 
-  // White masks for Contact & Mail boxes
-  stream += '58 308 213 59 re f\n';
-  stream += '58 231 213 46 re f\n';
+  // Bank Details value column masks (only if changed from default)
+  const bankChanged = bankAccountNumber !== '1748010000000750' || bankIfscCode !== 'KVBL0001748' || bankName !== 'KARUR VYSYA BANK';
+  if (bankChanged) {
+    stream += '214 566 352 35 re f\n';
+    stream += '214 529 352 35 re f\n';
+    stream += '214 492 352 35 re f\n';
+    stream += '214 455 352 35 re f\n';
+    stream += '214 416 352 37 re f\n';
+  }
 
-  // Light green mask (#F6FAF0 = 0.965 0.980 0.941) for Location and GST pills
-  stream += '0.965 0.980 0.941 rg\n';
-  stream += '80 151 205 57 re f\n';
-  stream += '384 151 182 57 re f\n';
+  // White masks for Contact Phone 1 & Phone 2 (preserving pre-printed green phone icons)
+  stream += '80 411 225 26 re f\n';
+  stream += '80 378 225 26 re f\n';
+
+  // White mask for Mail box (preserving pre-printed green header & envelope icon)
+  stream += '76 291 229 28 re f\n';
+
+  // White mask for Approved By (if not default Balravi)
+  if (approvedBy && approvedBy.toUpperCase() !== 'BALRAVI') {
+    stream += '374 413 136 26 re f\n';
+  }
+
+  // White mask for Managing Director (if not default K Jeyanthi)
+  if (managingDirector && managingDirector.toUpperCase() !== 'K JEYANTHI') {
+    stream += '374 334 136 26 re f\n';
+  }
+
+  // White mask for MD Phone (if not default 7010128898)
+  const normMd = (managingDirectorPhone || '').replace(/\D/g, '');
+  if (normMd && normMd !== '7010128898') {
+    stream += '374 296 136 26 re f\n';
+  }
+
+  // White mask for Location Pill Line 1 (only if company name changed)
+  if (companyName && companyName.toUpperCase() !== 'VIDEEP SOLAR SYSTEMS') {
+    stream += '94 225 144 20 re f\n';
+  }
+
+  // White mask for Location Pill Line 2 only (COIMBATORE -> {LOCATION})
+  if (quotationLocation.toUpperCase() !== 'COIMBATORE') {
+    stream += '94 205 144 20 re f\n';
+  }
+
+  // White mask for GST Pill Line 2 only (if GSTIN changed from default 33AWHPJ4746N1Z6)
+  if (!isDefaultGstin) {
+    stream += '440 205 150 20 re f\n';
+  }
+
   stream += 'Q\n';
 
   // 2. Vector Text Overlays
   stream += 'BT\n';
 
   // Bank Details Values (Dark Navy #002244 = 0.0 0.133 0.267 rg)
-  stream += `/F2 10.5 Tf\n0.0 0.133 0.267 rg\n`;
-  stream += `1 0 0 1 220 581 Tm\n(${escapePdfText(bankAccountName)}) Tj\n`;
-  stream += `1 0 0 1 220 544 Tm\n(${escapePdfText(bankAccountNumber)}) Tj\n`;
-  stream += `1 0 0 1 220 507 Tm\n(${escapePdfText(bankIfscCode)}) Tj\n`;
-  stream += `1 0 0 1 220 470 Tm\n(${escapePdfText(bankName)}) Tj\n`;
-  stream += `/F2 9.5 Tf\n`;
-  stream += `1 0 0 1 220 432 Tm\n(${escapePdfText(bankBranch)}) Tj\n`;
+  if (bankChanged) {
+    stream += `/F2 10.5 Tf\n0.0 0.133 0.267 rg\n`;
+    stream += `1 0 0 1 220 581 Tm\n(${escapePdfText(bankAccountName)}) Tj\n`;
+    stream += `1 0 0 1 220 544 Tm\n(${escapePdfText(bankAccountNumber)}) Tj\n`;
+    stream += `1 0 0 1 220 507 Tm\n(${escapePdfText(bankIfscCode)}) Tj\n`;
+    stream += `1 0 0 1 220 470 Tm\n(${escapePdfText(bankName)}) Tj\n`;
+    stream += `/F2 9.5 Tf\n`;
+    stream += `1 0 0 1 220 432 Tm\n(${escapePdfText(bankBranch)}) Tj\n`;
+  }
 
-  // Contact Box
-  stream += `/F2 10 Tf\n0.0 0.133 0.267 rg\n`;
-  stream += `1 0 0 1 65 346 Tm\n(${escapePdfText(contactPhone)}) Tj\n`;
-  stream += `/F1 8.5 Tf\n0.39 0.45 0.55 rg\n`;
-  const subContact = secondaryPhone || (contactPerson ? `${contactPerson} (${contactDesignation})` : '');
-  stream += `1 0 0 1 65 321 Tm\n(${escapePdfText(subContact)}) Tj\n`;
+  // Contact Phone 1 & Phone 2
+  stream += `/F2 10.5 Tf\n0.0 0.133 0.267 rg\n`;
+  stream += `1 0 0 1 82 418 Tm\n(${escapePdfText(contactPhone)}) Tj\n`;
+  stream += `1 0 0 1 82 385 Tm\n(${escapePdfText(secondaryPhone || '7010024251')}) Tj\n`;
 
   // Mail Box
-  stream += `/F2 9 Tf\n0.0 0.133 0.267 rg\n`;
-  stream += `1 0 0 1 65 252 Tm\n(${escapePdfText(contactEmail)}) Tj\n`;
+  stream += `/F2 9.5 Tf\n0.0 0.133 0.267 rg\n`;
+  stream += `1 0 0 1 78 299 Tm\n(${escapePdfText(contactEmail)}) Tj\n`;
 
-  // Location Pill
-  stream += `/F2 9 Tf\n0.0 0.133 0.267 rg\n`;
-  stream += `1 0 0 1 88 189 Tm\n(${escapePdfText(companyName)}) Tj\n`;
-  stream += `/F2 10.5 Tf\n`;
-  stream += `1 0 0 1 88 164 Tm\n(${escapePdfText(quotationLocation.toUpperCase())}) Tj\n`;
+  // Approved By
+  if (approvedBy && approvedBy.toUpperCase() !== 'BALRAVI') {
+    stream += `/F2 10.5 Tf\n0.0 0.133 0.267 rg\n`;
+    stream += `1 0 0 1 376 420 Tm\n(${escapePdfText(approvedBy)}) Tj\n`;
+  }
 
-  // GST Pill
-  stream += `/F2 8.5 Tf\n0.0 0.133 0.267 rg\n`;
-  stream += `1 0 0 1 392 189 Tm\n(GST NO) Tj\n`;
-  stream += `/F2 10 Tf\n`;
-  stream += `1 0 0 1 392 164 Tm\n(${escapePdfText(companyGstin.toUpperCase())}) Tj\n`;
+  // Managing Director
+  if (managingDirector && managingDirector.toUpperCase() !== 'K JEYANTHI') {
+    stream += `/F2 10.5 Tf\n0.0 0.133 0.267 rg\n`;
+    stream += `1 0 0 1 376 341 Tm\n(${escapePdfText(managingDirector)}) Tj\n`;
+  }
+
+  // MD Phone
+  if (normMd && normMd !== '7010128898') {
+    stream += `/F2 9.5 Tf\n0.0 0.133 0.267 rg\n`;
+    stream += `1 0 0 1 376 303 Tm\n(${escapePdfText(managingDirectorPhone)}) Tj\n`;
+  }
+
+  // Location Pill Line 1 (only if company name changed)
+  if (companyName && companyName.toUpperCase() !== 'VIDEEP SOLAR SYSTEMS') {
+    stream += `/F2 9.5 Tf\n0.0 0.133 0.267 rg\n`;
+    stream += `1 0 0 1 95 230 Tm\n(${escapePdfText(companyName)}) Tj\n`;
+  }
+
+  // Location Pill Line 2
+  if (quotationLocation.toUpperCase() !== 'COIMBATORE') {
+    stream += `/F2 10 Tf\n0.0 0.133 0.267 rg\n`;
+    stream += `1 0 0 1 95 210 Tm\n(${escapePdfText(quotationLocation.toUpperCase())}) Tj\n`;
+  }
+
+  // GST Pill Line 2
+  if (!isDefaultGstin) {
+    stream += `/F2 10 Tf\n0.0 0.133 0.267 rg\n`;
+    stream += `1 0 0 1 442 210 Tm\n(${escapePdfText(normGstin)}) Tj\n`;
+  }
 
   stream += 'ET\n';
   return stream;

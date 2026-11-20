@@ -596,76 +596,91 @@ export async function generateQuotationPDF(
       }
     }
 
-    // Dynamic Contact No Box (Aligned with the two telephone icons)
+    // Dynamic Contact No (Line 1: phone, Line 2: secondaryPhone)
+    // Row 1 aligned with Phone Icon 1
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(W * 0.105, H * 0.564, W * 0.350, H * 0.070);
+    ctx.fillRect(W * 0.118, H * 0.573, W * 0.330, H * 0.025);
     ctx.fillStyle = '#002244';
     ctx.font = `bold 22px ${fontSans}`;
     ctx.textBaseline = 'middle';
-    drawTruncatedText(ctx, contactPhone, W * 0.115, H * 0.585, W * 0.33);
-    ctx.fillStyle = '#334155';
-    ctx.font = `600 18px ${fontSans}`;
-    const subContact = secondaryPhone || (contactPerson ? `${contactPerson} (${contactDesignation})` : '');
-    drawTruncatedText(ctx, subContact, W * 0.115, H * 0.615, W * 0.33);
+    drawTruncatedText(ctx, contactPhone, W * 0.120, H * (0.573 + 0.025 / 2), W * 0.32);
 
-    // Dynamic Mail ID Box
+    // Row 2 aligned with Phone Icon 2
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(W * 0.105, H * 0.670, W * 0.350, H * 0.055);
+    ctx.fillRect(W * 0.118, H * 0.605, W * 0.330, H * 0.025);
+    ctx.fillStyle = '#002244';
+    ctx.font = `bold 22px ${fontSans}`;
+    const subPhone = secondaryPhone || '7010024251';
+    drawTruncatedText(ctx, subPhone, W * 0.120, H * (0.605 + 0.025 / 2), W * 0.32);
+
+    // Dynamic Mail ID Box (Mask email text area only, preserving pre-printed green header & envelope icon)
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(W * 0.112, H * 0.688, W * 0.335, H * 0.028);
     ctx.fillStyle = '#002244';
     ctx.font = `bold 19px ${fontSans}`;
-    drawTruncatedText(ctx, contactEmail, W * 0.115, H * 0.697, W * 0.33);
+    ctx.textBaseline = 'middle';
+    drawTruncatedText(ctx, contactEmail, W * 0.114, H * (0.688 + 0.028 / 2), W * 0.33);
 
     // Dynamic Approved By Box if not default Balravi
     if (approvedBy && approvedBy.toUpperCase() !== 'BALRAVI') {
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(W * 0.540, H * 0.560, W * 0.200, H * 0.035);
+      ctx.fillRect(W * 0.548, H * 0.571, W * 0.200, H * 0.026);
       ctx.fillStyle = '#002244';
-      ctx.font = `bold 20px ${fontSans}`;
+      ctx.font = `bold 22px ${fontSans}`;
       ctx.textBaseline = 'middle';
-      drawTruncatedText(ctx, approvedBy, W * 0.545, H * (0.560 + 0.035 / 2), W * 0.190);
+      drawTruncatedText(ctx, approvedBy, W * 0.550, H * (0.571 + 0.026 / 2), W * 0.190);
     }
 
     // Dynamic Managing Director if not default K Jeyanthi
     if (managingDirector && managingDirector.toUpperCase() !== 'K JEYANTHI') {
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(W * 0.540, H * 0.648, W * 0.200, H * 0.035);
+      ctx.fillRect(W * 0.548, H * 0.648, W * 0.200, H * 0.026);
       ctx.fillStyle = '#002244';
-      ctx.font = `bold 20px ${fontSans}`;
+      ctx.font = `bold 22px ${fontSans}`;
       ctx.textBaseline = 'middle';
-      drawTruncatedText(ctx, managingDirector, W * 0.545, H * (0.648 + 0.035 / 2), W * 0.190);
+      drawTruncatedText(ctx, managingDirector, W * 0.550, H * (0.648 + 0.026 / 2), W * 0.190);
     }
 
     // Dynamic MD Contact Number if not default 7010128898
     const normMdPhone = (managingDirectorPhone || '').replace(/\D/g, '');
     if (normMdPhone && normMdPhone !== '7010128898') {
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(W * 0.540, H * 0.685, W * 0.200, H * 0.030);
-      ctx.fillStyle = '#002244';
-      ctx.font = `bold 18px ${fontSans}`;
-      ctx.textBaseline = 'middle';
-      drawTruncatedText(ctx, managingDirectorPhone, W * 0.545, H * (0.685 + 0.030 / 2), W * 0.190);
-    }
-
-    // Dynamic Location Pill (VIDEEP SOLAR SYSTEMS {LOCATION})
-    if (quotationLocation.toUpperCase() !== 'COIMBATORE') {
-      ctx.fillStyle = '#F6FAF0';
-      ctx.fillRect(W * 0.135, H * 0.752, W * 0.345, H * 0.068);
+      ctx.fillRect(W * 0.548, H * 0.685, W * 0.200, H * 0.026);
       ctx.fillStyle = '#002244';
       ctx.font = `bold 20px ${fontSans}`;
-      drawTruncatedText(ctx, companyName, W * 0.145, H * 0.772, W * 0.32);
-      ctx.font = `900 23px ${fontSans}`;
-      drawTruncatedText(ctx, quotationLocation.toUpperCase(), W * 0.145, H * 0.802, W * 0.32);
+      ctx.textBaseline = 'middle';
+      drawTruncatedText(ctx, managingDirectorPhone, W * 0.550, H * (0.685 + 0.026 / 2), W * 0.190);
     }
 
-    // Dynamic GST Pill (GST NO {GSTIN})
-    if (companyGstin !== '33AWHPJ4746N1Z6') {
-      ctx.fillStyle = '#F6FAF0';
-      ctx.fillRect(W * 0.645, H * 0.752, W * 0.305, H * 0.068);
+    // Dynamic Location Pill - Line 1 (only if company name changed from default VIDEEP SOLAR SYSTEMS)
+    if (companyName && companyName.toUpperCase() !== 'VIDEEP SOLAR SYSTEMS') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(W * 0.138, H * 0.760, W * 0.210, H * 0.020);
       ctx.fillStyle = '#002244';
-      ctx.font = `bold 18px ${fontSans}`;
-      drawTruncatedText(ctx, 'GST NO', W * 0.655, H * 0.772, W * 0.28);
+      ctx.font = `bold 19px ${fontSans}`;
+      ctx.textBaseline = 'middle';
+      drawTruncatedText(ctx, companyName, W * 0.140, H * (0.760 + 0.020 / 2), W * 0.20);
+    }
+
+    // Dynamic Location Pill (Mask Line 2 only with #ffffff, keeping Line 1 VIDEEP SOLAR SYSTEMS & pin icon)
+    if (quotationLocation.toUpperCase() !== 'COIMBATORE') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(W * 0.138, H * 0.780, W * 0.210, H * 0.020);
+      ctx.fillStyle = '#002244';
+      ctx.font = `900 22px ${fontSans}`;
+      ctx.textBaseline = 'middle';
+      drawTruncatedText(ctx, quotationLocation.toUpperCase(), W * 0.140, H * (0.780 + 0.020 / 2), W * 0.20);
+    }
+
+    // Dynamic GST Pill (Mask Line 2 only if GSTIN changed from default 33AWHPJ4746N1Z6)
+    const normGstin = (companyGstin || '').replace(/\s+/g, '').toUpperCase();
+    if (normGstin && normGstin !== '33AWHPJ4746N1Z6') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(W * 0.645, H * 0.780, W * 0.220, H * 0.020);
+      ctx.fillStyle = '#002244';
       ctx.font = `900 21px ${fontSans}`;
-      drawTruncatedText(ctx, companyGstin.toUpperCase(), W * 0.655, H * 0.802, W * 0.28);
+      ctx.textBaseline = 'middle';
+      drawTruncatedText(ctx, normGstin, W * 0.648, H * (0.780 + 0.020 / 2), W * 0.21);
     }
   }
 
