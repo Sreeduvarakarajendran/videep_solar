@@ -27,6 +27,7 @@ import type {
   Dispatch
 } from '../types/billing.types';
 import type { Product, StockMovement, Location } from '../types/inventory.types';
+import { STANDARD_VIDEEP_41_BOM_ITEMS } from '../config/bomConfig';
 import type { AppNotification } from '../types/notification.types';
 import type { AuditLog } from '../types/audit.types';
 import type { UserProfile, RoleDefinition, Organization, SystemRole, PermissionKey } from '../types/auth.types';
@@ -507,6 +508,37 @@ const getInitialSyntheticData = (): LocalMockDatabase => {
     },
   ];
 
+  // 41 Standard Videep Installation BOM Products
+  const standardBomProducts: Product[] = STANDARD_VIDEEP_41_BOM_ITEMS.map((item) => ({
+    id: `prod_bom_${String(item.slNo).padStart(3, '0')}`,
+    organizationId: 'org_videep_local_test',
+    sku: item.sku,
+    name: item.name,
+    category: item.category,
+    categoryId: `cat_${item.category.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
+    description: item.description,
+    unit: item.unit,
+    purchasePrice: Math.round(item.unitPrice * 0.8),
+    sellingPrice: item.unitPrice,
+    taxRate: item.taxRate,
+    minStock: 10,
+    reorderLevel: 10,
+    active: true,
+    totalPhysicalStock: item.slNo === 1 ? 48 : (item.slNo === 2 ? 6 : 100),
+    totalReservedStock: 0,
+    totalAvailableStock: item.slNo === 1 ? 48 : (item.slNo === 2 ? 6 : 100),
+    totalDamagedStock: 0,
+    totalInTransitStock: 0,
+    hsnCode: item.hsn,
+    brand: item.name.includes('Adani') ? 'Adani' : (item.name.includes('Deye') ? 'Deye' : 'Videep Standard'),
+    status: 'ACTIVE',
+    createdAt: lastWeekStr,
+    updatedAt: todayStr,
+    createdBy: 'user_admin',
+  }));
+
+  const allProducts: Product[] = [...products, ...standardBomProducts];
+
   return {
     leads: [],
     salesOrderForms: {},
@@ -516,7 +548,7 @@ const getInitialSyntheticData = (): LocalMockDatabase => {
     opportunities: [],
     quotations: [],
     quotationTemplates: [],
-    products,
+    products: allProducts,
     stockMovements: [],
     locations: [
       {

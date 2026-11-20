@@ -16,7 +16,8 @@ import {
   MapPin,
   Landmark,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Layers
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { quotationService, CreateQuotationInput } from '@/services/quotationService';
@@ -32,6 +33,10 @@ import {
   DEFAULT_BANK_DETAILS, 
   CompanyLocationConfig 
 } from '@/config/companyConfig';
+import { 
+  STANDARD_VIDEEP_41_BOM_ITEMS, 
+  StandardBOMItem 
+} from '@/config/bomConfig';
 
 interface QuotationFormModalProps {
   isOpen: boolean;
@@ -596,6 +601,33 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
       discount: 0,
       taxRate: p.taxRate,
     })));
+  };
+
+  const loadAll41BOMItems = () => {
+    setItems(STANDARD_VIDEEP_41_BOM_ITEMS.map((p, i) => ({
+      id: `bom_item_${p.slNo}_${Date.now()}_${i}`,
+      productName: p.name,
+      description: p.description,
+      hsnSacCode: p.hsn,
+      quantity: p.defaultQty,
+      unitPrice: p.unitPrice,
+      discount: 0,
+      taxRate: p.taxRate,
+    })));
+  };
+
+  const addSingleBOMItem = (bomItem: StandardBOMItem) => {
+    const newItem: EditableLineItem = {
+      id: `bom_item_${bomItem.slNo}_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+      productName: bomItem.name,
+      description: bomItem.description,
+      hsnSacCode: bomItem.hsn,
+      quantity: bomItem.defaultQty,
+      unitPrice: bomItem.unitPrice,
+      discount: 0,
+      taxRate: bomItem.taxRate,
+    };
+    setItems(prev => [...prev, newItem]);
   };
 
   const updateItemRow = (id: string, updates: Partial<EditableLineItem>) => {
@@ -1651,11 +1683,21 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    onClick={loadAll41BOMItems}
+                    className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-bold border border-amber-500/40 transition-colors flex items-center gap-1.5 shadow-xs"
+                    title="Load complete 41-item site installation Bill of Materials"
+                  >
+                    <Layers className="h-3 w-3 text-amber-400" />
+                    <span>Load 41-Item Master BOM</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={loadAll10TemplatePresets}
                     className="px-2.5 py-1 rounded bg-secondary hover:bg-secondary/80 text-solar-400 text-[11px] font-semibold border border-border transition-colors flex items-center gap-1"
                   >
                     <Sparkles className="h-3 w-3" />
-                    <span>Load 10 Official Template Presets</span>
+                    <span>Load 10 Proposal Presets</span>
                   </button>
 
                   <button
@@ -1791,19 +1833,48 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
               </div>
             </div>
 
-            {/* Quick Presets Buttons */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-[11px] text-muted-foreground mr-1">Quick Add:</span>
-              {TEMPLATE_10_BOM_PRESETS.map((p, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => addPresetItem(p)}
-                  className="px-2 py-0.5 rounded bg-secondary/60 hover:bg-secondary text-[10px] text-slate-300 hover:text-white border border-border transition-colors"
+            {/* Quick Add from 41-Item Master Catalog & Presets */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 p-2.5 rounded-lg bg-secondary/30 border border-border/60">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold text-slate-200 flex items-center gap-1">
+                  <Boxes className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Add from 41-Item BOM Catalog:</span>
+                </span>
+                
+                <select
+                  onChange={(e) => {
+                    const sl = parseInt(e.target.value);
+                    const found = STANDARD_VIDEEP_41_BOM_ITEMS.find(it => it.slNo === sl);
+                    if (found) {
+                      addSingleBOMItem(found);
+                      e.target.value = '';
+                    }
+                  }}
+                  defaultValue=""
+                  className="px-2.5 py-1 rounded bg-background border border-input text-foreground text-xs outline-none focus:ring-1 focus:ring-amber-500 font-medium max-w-xs"
                 >
-                  + {p.name.split('(')[0]}
-                </button>
-              ))}
+                  <option value="" disabled>Select item from 41-item BOM list...</option>
+                  {STANDARD_VIDEEP_41_BOM_ITEMS.map((item) => (
+                    <option key={item.slNo} value={item.slNo}>
+                      #{item.slNo} {item.name} ({item.unit}) - ₹{item.unitPrice}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[10px] text-muted-foreground mr-0.5">Quick Presets:</span>
+                {TEMPLATE_10_BOM_PRESETS.slice(0, 4).map((p, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => addPresetItem(p)}
+                    className="px-2 py-0.5 rounded bg-secondary/60 hover:bg-secondary text-[10px] text-slate-300 hover:text-white border border-border transition-colors"
+                  >
+                    + {p.name.split('(')[0]}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* SECTION 4: Financial Summary & Terms */}
