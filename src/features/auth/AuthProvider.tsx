@@ -111,28 +111,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             updatedAt: rawData.updatedAt || new Date().toISOString(),
           };
 
-          // Fetch Role & Permissions
+          // Fetch Role & Permissions with resilient fallback
+          let permissionsLoaded = false;
           if (profileData.roleId) {
-            const roleDocRef = doc(db, 'roles', profileData.roleId);
-            const roleSnapshot = await getDoc(roleDocRef);
-            if (roleSnapshot.exists()) {
-              const roleData = roleSnapshot.data() as RoleDefinition;
-              setPermissions(roleData.permissions || DEFAULT_ROLE_PERMISSIONS[profileData.role] || []);
-            } else {
-              setPermissions(DEFAULT_ROLE_PERMISSIONS[profileData.role] || []);
+            try {
+              const roleDocRef = doc(db, 'roles', profileData.roleId);
+              const roleSnapshot = await getDoc(roleDocRef);
+              if (roleSnapshot.exists()) {
+                const roleData = roleSnapshot.data() as RoleDefinition;
+                setPermissions(roleData.permissions || DEFAULT_ROLE_PERMISSIONS[profileData.role] || []);
+                permissionsLoaded = true;
+              }
+            } catch (roleErr) {
+              console.warn('Could not fetch custom role doc, falling back to default role permissions:', roleErr);
             }
-          } else {
+          }
+          if (!permissionsLoaded) {
             setPermissions(DEFAULT_ROLE_PERMISSIONS[profileData.role] || []);
           }
 
           setProfile(profileData);
 
-          // Fetch Tenant Organization Document
+          // Fetch Tenant Organization Document with resilient fallback
           if (profileData.organizationId) {
-            const orgDocRef = doc(db, 'organizations', profileData.organizationId);
-            const orgSnapshot = await getDoc(orgDocRef);
-            if (orgSnapshot.exists()) {
-              setOrganization({ id: orgSnapshot.id, ...orgSnapshot.data() } as Organization);
+            try {
+              const orgDocRef = doc(db, 'organizations', profileData.organizationId);
+              const orgSnapshot = await getDoc(orgDocRef);
+              if (orgSnapshot.exists()) {
+                setOrganization({ id: orgSnapshot.id, ...orgSnapshot.data() } as Organization);
+              } else {
+                setOrganization({
+                  id: profileData.organizationId,
+                  name: 'Videep Solar Systems',
+                } as Organization);
+              }
+            } catch (orgErr) {
+              console.warn('Could not fetch organization doc, using fallback:', orgErr);
+              setOrganization({
+                id: profileData.organizationId,
+                name: 'Videep Solar Systems',
+              } as Organization);
             }
           }
         } else {

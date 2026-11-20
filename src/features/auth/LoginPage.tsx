@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { authService } from '@/services/authService';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -21,8 +21,17 @@ export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [localErrorMsg, setErrorMsg] = useState<string | null>(null);
   const authError = useAuthStore((s) => s.error);
+  const user = useAuthStore((s) => s.user);
+  const profile = useAuthStore((s) => s.profile);
   const errorMsg = localErrorMsg || authError;
   const navigate = useNavigate();
+
+  // If already authenticated and profile loaded, navigate directly to dashboard
+  useEffect(() => {
+    if (user && profile && profile.organizationId && profile.active !== false) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [user, profile, navigate]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
