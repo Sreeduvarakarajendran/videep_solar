@@ -1765,9 +1765,14 @@ export const crmService = {
 
     // 3. Cascade delete all Follow-ups linked to this lead
     try {
-      const qFollow = query(collection(db, 'follow_ups'), where('leadId', '==', leadId));
+      const qFollow = query(collection(db, 'followups'), where('leadId', '==', leadId));
       const followSnap = await getDocs(qFollow);
       for (const fDoc of followSnap.docs) {
+        await deleteDoc(doc(db, 'followups', fDoc.id)).catch(() => {});
+      }
+      const qFollowLegacy = query(collection(db, 'follow_ups'), where('leadId', '==', leadId));
+      const followLegacySnap = await getDocs(qFollowLegacy);
+      for (const fDoc of followLegacySnap.docs) {
         await deleteDoc(doc(db, 'follow_ups', fDoc.id)).catch(() => {});
       }
     } catch (err) {
@@ -1929,9 +1934,14 @@ export const crmService = {
     } catch {}
 
     try {
-      const qFollow = query(collection(db, 'follow_ups'), where('leadId', '==', leadId));
+      const qFollow = query(collection(db, 'followups'), where('leadId', '==', leadId));
       const followSnap = await getDocs(qFollow);
       for (const fDoc of followSnap.docs) {
+        await deleteDoc(doc(db, 'followups', fDoc.id)).catch(() => {});
+      }
+      const qFollowLegacy = query(collection(db, 'follow_ups'), where('leadId', '==', leadId));
+      const followLegacySnap = await getDocs(qFollowLegacy);
+      for (const fDoc of followLegacySnap.docs) {
         await deleteDoc(doc(db, 'follow_ups', fDoc.id)).catch(() => {});
       }
     } catch {}
@@ -2565,14 +2575,17 @@ export const crmService = {
     const wonLeads = leads.filter(l => l.status === 'WON').length;
     const lostLeads = leads.filter(l => l.status === 'LOST' || l.status === 'CLOSED').length;
 
+    const activeLeadIds = new Set(leads.filter(l => !l.isDeleted).map(l => l.id));
+    const activeFollowUps = followUps.filter(f => !f.leadId || activeLeadIds.has(f.leadId));
+
     // Follow-ups today: scheduled date matching today and still scheduled
-    const followUpsToday = followUps.filter(f => {
-      const fDate = f.scheduledAt.split('T')[0];
+    const followUpsToday = activeFollowUps.filter(f => {
+      const fDate = f.scheduledAt ? f.scheduledAt.split('T')[0] : '';
       return fDate === todayStr && f.status === 'SCHEDULED';
     }).length;
 
     // Overdue follow-ups: scheduled before now and still in SCHEDULED status
-    const overdueFollowUps = followUps.filter(f => {
+    const overdueFollowUps = activeFollowUps.filter(f => {
       const fTime = new Date(f.scheduledAt).getTime();
       return fTime < nowTime && f.status === 'SCHEDULED';
     }).length;

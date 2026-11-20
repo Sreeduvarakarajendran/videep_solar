@@ -313,7 +313,9 @@ export const CRMReportExportModal: React.FC<CRMReportExportModalProps> = ({
 
   // Associated Follow-ups for the filtered period and location
   const filteredFollowUps = useMemo(() => {
+    const activeLeadIds = new Set(leads.filter(l => !l.isDeleted).map(l => l.id));
     return followUps.filter((fu) => {
+      if (fu.leadId && !activeLeadIds.has(fu.leadId)) return false;
       const assocLead = leads.find((l) => l.id === fu.leadId);
       if (assocLead && filterLocation !== 'ALL' && !matchesLeadLocation(assocLead, filterLocation)) {
         return false;

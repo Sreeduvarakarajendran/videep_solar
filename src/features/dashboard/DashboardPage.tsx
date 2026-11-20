@@ -364,13 +364,16 @@ export const DashboardPage: React.FC = () => {
     ];
   }, [scopedLeads]);
 
+  // Active Lead IDs lookup for cross-referencing valid active operations
+  const activeLeadIds = useMemo(() => new Set(leads.filter(l => !l.isDeleted).map(l => l.id)), [leads]);
+
   // Awaiting Follow-ups
   const todayStr = new Date().toISOString().slice(0, 10);
   const pendingFollowUps = useMemo(() => {
     return followUps
-      .filter(f => f.status !== 'COMPLETED')
+      .filter(f => (!f.leadId || activeLeadIds.has(f.leadId)) && f.status !== 'COMPLETED')
       .sort((a, b) => (a.scheduledAt || '').localeCompare(b.scheduledAt || ''));
-  }, [followUps]);
+  }, [followUps, activeLeadIds]);
 
   // Team Workload
   const teamWorkload = useMemo(() => {
@@ -667,7 +670,10 @@ export const DashboardPage: React.FC = () => {
     }> = [];
 
     // Follow-ups
-    const overdueCount = followUps.filter(f => f.status === 'OVERDUE' || (f.scheduledAt && f.scheduledAt < todayStr && f.status !== 'COMPLETED')).length;
+    const overdueCount = followUps.filter(f => 
+      (!f.leadId || activeLeadIds.has(f.leadId)) &&
+      (f.status === 'OVERDUE' || (f.scheduledAt && f.scheduledAt < todayStr && f.status !== 'COMPLETED'))
+    ).length;
     if (overdueCount > 0 && hasPermission('CRM_VIEW')) {
       list.push({
         id: 'task_followups',
@@ -792,6 +798,7 @@ export const DashboardPage: React.FC = () => {
     return list;
   }, [
     followUps, 
+    activeLeadIds,
     leads, 
     quotations,
     pendingQuotationsCount, 
@@ -2085,7 +2092,7 @@ export const DashboardPage: React.FC = () => {
                   <div className="p-2.5 rounded-lg bg-purple-50 border border-purple-200 text-purple-800 text-[11px]">
                     <strong>Client Retention Note:</strong> These scheduled follow-ups have passed their scheduled consultation date without a confirmed action log.
                   </div>
-                  {followUps.filter(f => f.status === 'OVERDUE' || (f.scheduledAt && f.scheduledAt < todayStr && f.status !== 'COMPLETED')).slice(0, 10).map(fu => (
+                  {followUps.filter(f => (!f.leadId || activeLeadIds.has(f.leadId)) && (f.status === 'OVERDUE' || (f.scheduledAt && f.scheduledAt < todayStr && f.status !== 'COMPLETED'))).slice(0, 10).map(fu => (
                     <div key={fu.id} className="p-3 bg-slate-50 hover:bg-white rounded-xl border border-slate-200 transition-all space-y-2">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">

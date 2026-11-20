@@ -337,8 +337,10 @@ export const CRMHubPage: React.FC = () => {
 
   // Location scoped follow-ups
   const locationScopedFollowUps = useMemo(() => {
-    if (locationFilter === 'ALL') return followUps;
-    return followUps.filter(f => {
+    const activeLeadIds = new Set(leads.filter(l => !l.isDeleted).map(l => l.id));
+    const activeFollowUps = followUps.filter(f => !f.leadId || activeLeadIds.has(f.leadId));
+    if (locationFilter === 'ALL') return activeFollowUps;
+    return activeFollowUps.filter(f => {
       const matchLead = leads.find(l => l.id === f.leadId);
       return matchLead ? matchesLeadLocation(matchLead, locationFilter) : false;
     });
