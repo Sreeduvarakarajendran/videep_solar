@@ -27,8 +27,9 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F8FAFC"
       },
-      "package": "com.videepsolar.mobile",
-      "versionCode": 2,
+      "package": "com.videepsolar.app",
+      "versionCode": 3,
+      "googleServicesFile": "./google-services.json",
       "permissions": [
         "CAMERA",
         "ACCESS_FINE_LOCATION",
