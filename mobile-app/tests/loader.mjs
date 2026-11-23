@@ -24,6 +24,26 @@ function tryFile(filePath) {
 }
 
 export async function resolve(specifier, context, defaultResolve) {
+  if (specifier === 'undici') {
+    return {
+      url: 'data:text/javascript,export default {}; export const fetch = globalThis.fetch;',
+      shortCircuit: true,
+    };
+  }
+  if (specifier === '@firebase/auth' || specifier === 'firebase/auth') {
+    const authPath = path.resolve('node_modules', '@firebase', 'auth', 'dist', 'node', 'index.js');
+    return {
+      url: pathToFileURL(authPath).href,
+      shortCircuit: true,
+    };
+  }
+  if (specifier === '@firebase/firestore' || specifier === 'firebase/firestore') {
+    const firestorePath = path.resolve('node_modules', '@firebase', 'firestore', 'dist', 'index.node.cjs.js');
+    return {
+      url: pathToFileURL(firestorePath).href,
+      shortCircuit: true,
+    };
+  }
   let target = specifier;
   if (target.startsWith('@/')) {
     target = path.resolve('src', target.slice(2));
