@@ -32,6 +32,7 @@ function assert(condition: boolean, testName: string, detail?: string) {
 }
 
 async function runTests() {
+  localTestStore.setTestMode(true);
   const db = localTestStore.getDatabase();
   const testUser = { uid: 'usr_sales_test', name: 'Sales Representative Test', role: 'SALES' };
 

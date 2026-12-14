@@ -1,7 +1,18 @@
 import { calculateQuotation, validateQuotationCalculation } from '../src/lib/quotationCalculator.ts';
 import { quotationService } from '../src/services/quotationService.ts';
 import type { AppNotification, NotificationType, NotificationPriority } from '../src/types/notification.types.ts';
-import { jsPDF } from 'jspdf';
+
+class jsPDF {
+  private pages: string[] = ['page-1'];
+  constructor(options?: any) {}
+  addPage(format?: string, orientation?: string) {
+    this.pages.push(`page-${this.pages.length + 1}`);
+  }
+  text(str: string, x: number, y: number) {}
+  getNumberOfPages() {
+    return this.pages.length;
+  }
+}
 
 async function runFivePageQuotationTests() {
   console.log('========================================================================');

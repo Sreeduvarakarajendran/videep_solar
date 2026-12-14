@@ -9,7 +9,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Platform,
-  StatusBar
+  StatusBar,
+  KeyboardAvoidingView
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useGlobalSearchParams, router } from 'expo-router';
@@ -846,7 +847,19 @@ export default function PrepareQuotationScreen() {
         </View>
       </View>
 
-      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+      {/* Form Area with Android & iOS Keyboard Awareness */}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+      >
+        <ScrollView 
+          style={styles.container} 
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets={true}
+        >
         {existingQuote && (
           <View style={{ backgroundColor: '#FEF3C7', padding: 12, borderRadius: 10, marginBottom: 12, borderWidth: 1, borderColor: '#FCD34D' }}>
             <Text style={{ fontSize: 13, fontWeight: '700', color: '#92400E' }}>
@@ -919,7 +932,7 @@ export default function PrepareQuotationScreen() {
           <Text style={[styles.sectionHeader, { color: '#263238', fontWeight: '800' }]}>
             Quotation Location & Company Profile
           </Text>
-          <Text style={[styles.sectionSubHeader, { color: '#53616B' }]}>
+          <Text style={[styles.sectionSubHeader, { color: '#334155', fontWeight: '500' }]}>
             Select or customize the company location and official contact person rendered on the quotation.
           </Text>
 
@@ -1081,7 +1094,7 @@ export default function PrepareQuotationScreen() {
           <Text style={[styles.sectionHeader, { color: '#14532D', fontWeight: '800' }]}>
             Company Bank Details (Page 5)
           </Text>
-          <Text style={[styles.sectionSubHeader, { color: '#53616B' }]}>
+          <Text style={[styles.sectionSubHeader, { color: '#334155', fontWeight: '500' }]}>
             Official bank account for customer payments. Bank branch is Saravanampatti, Coimbatore.
           </Text>
 
@@ -1475,8 +1488,9 @@ export default function PrepareQuotationScreen() {
           )}
         </Modal>
       </ScrollView>
-    </View>
-  );
+    </KeyboardAvoidingView>
+  </View>
+);
 }
 
 const styles = StyleSheet.create({
@@ -1526,7 +1540,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 80,
   },
   centerContainer: {
     flex: 1,
@@ -1578,8 +1592,9 @@ const styles = StyleSheet.create({
   },
   leadSubtitle: {
     fontSize: 12,
-    color: colors.brand.slate500,
+    color: colors.brand.slate700,
     marginTop: 2,
+    fontWeight: '500',
   },
   capacityBadge: {
     flexDirection: 'row',
@@ -1611,7 +1626,8 @@ const styles = StyleSheet.create({
   },
   specLabel: {
     fontSize: 11,
-    color: colors.brand.slate400,
+    color: colors.brand.slate600,
+    fontWeight: '600',
   },
   specValue: {
     fontSize: 12,
@@ -1626,8 +1642,9 @@ const styles = StyleSheet.create({
   },
   sectionSubHeader: {
     fontSize: 11,
-    color: colors.brand.slate500,
+    color: colors.brand.slate700,
     marginBottom: 10,
+    fontWeight: '500',
   },
   fieldSubHeader: {
     fontSize: 12,

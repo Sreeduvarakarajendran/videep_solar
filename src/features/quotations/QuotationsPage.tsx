@@ -413,11 +413,7 @@ export const QuotationsPage: React.FC = () => {
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                 }`}
             >
-              {tab === 'PENDING_ADMIN_APPROVAL'
-                ? 'PENDING APPROVAL'
-                : tab === 'CUSTOMER_APPROVED_SO_PENDING'
-                  ? 'CUSTOMER APPROVED (SO PENDING)'
-                  : tab.replace(/_/g, ' ')}
+              {tab === 'PENDING_ADMIN_APPROVAL' ? 'PENDING APPROVAL' : tab === 'CUSTOMER_APPROVED_SO_PENDING' ? 'CUSTOMER APPROVED (SO PENDING)' : tab.replace(/_/g, ' ')}
             </button>
           ))}
         </div>

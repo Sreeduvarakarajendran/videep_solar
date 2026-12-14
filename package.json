@@ -1,7 +1,9 @@
 {
   "name": "videep-solar-desktop",
+  "productName": "VIDEEP SOLAR",
   "version": "1.0.0",
-  "description": "Videep Solar Systems - Enterprise CRM, Inventory & Billing Desktop Software",
+  "author": "VIDEEP SOLAR",
+  "description": "VIDEEP SOLAR - Enterprise CRM, Inventory & Billing Desktop Software",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "env -u ELECTRON_RUN_AS_NODE vite",

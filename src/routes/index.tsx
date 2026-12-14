@@ -4,6 +4,9 @@ import { LoginPage } from '@/features/auth/LoginPage';
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
 import { AccessDeniedPage } from '@/features/auth/AccessDeniedPage';
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
+import { PrivacyPolicyPage } from '@/features/legal/PrivacyPolicyPage';
+import { DeleteAccountPage } from '@/features/legal/DeleteAccountPage';
+import { TermsOfServicePage } from '@/features/legal/TermsOfServicePage';
 
 // IAM & User Management Pages
 import { UserProfilePage } from '@/features/users/UserProfilePage';
@@ -36,6 +39,30 @@ export const routes: RouteObject[] = [
   {
     path: '/unauthorized',
     element: <AccessDeniedPage />,
+  },
+  {
+    path: '/privacy-policy',
+    element: <PrivacyPolicyPage />,
+  },
+  {
+    path: '/privacy',
+    element: <Navigate to="/privacy-policy" replace />,
+  },
+  {
+    path: '/delete-account',
+    element: <DeleteAccountPage />,
+  },
+  {
+    path: '/account-deletion',
+    element: <Navigate to="/delete-account" replace />,
+  },
+  {
+    path: '/terms-of-service',
+    element: <TermsOfServicePage />,
+  },
+  {
+    path: '/terms',
+    element: <Navigate to="/terms-of-service" replace />,
   },
   {
     path: '/',

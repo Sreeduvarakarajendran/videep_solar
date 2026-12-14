@@ -1671,11 +1671,11 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                    <Boxes className="h-4 w-4 text-solar-400" />
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                    <Boxes className="h-4 w-4 text-solar-500" />
                     <span>4. Proposal Equipment BOM & Warehouse Stock Availability</span>
                   </h3>
-                  <span className="px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-mono text-[10px]">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-[10px] font-bold border border-slate-200 dark:border-slate-700">
                     {items.length} Items
                   </span>
                 </div>
@@ -1684,26 +1684,26 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                   <button
                     type="button"
                     onClick={loadAll41BOMItems}
-                    className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-bold border border-amber-500/40 transition-colors flex items-center gap-1.5 shadow-xs"
+                    className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px] font-bold border border-amber-500/40 transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
                     title="Load complete 41-item site installation Bill of Materials"
                   >
-                    <Layers className="h-3 w-3 text-amber-400" />
+                    <Layers className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                     <span>Load 41-Item Master BOM</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={loadAll10TemplatePresets}
-                    className="px-2.5 py-1 rounded bg-secondary hover:bg-secondary/80 text-solar-400 text-[11px] font-semibold border border-border transition-colors flex items-center gap-1"
+                    className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] font-bold border border-slate-300 dark:border-slate-600 transition-colors flex items-center gap-1 cursor-pointer"
                   >
-                    <Sparkles className="h-3 w-3" />
+                    <Sparkles className="h-3 w-3 text-amber-500" />
                     <span>Load 10 Proposal Presets</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={addItemRow}
-                    className="px-2.5 py-1 rounded bg-solar-500 text-slate-950 text-[11px] font-bold hover:bg-solar-400 transition-colors flex items-center gap-1 shadow-xs"
+                    className="px-2.5 py-1 rounded bg-solar-500 text-slate-950 text-[11px] font-bold hover:bg-solar-400 transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
                   >
                     <Plus className="h-3 w-3" />
                     <span>Add Item</span>
@@ -1712,17 +1712,17 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
               </div>
 
               {/* Stock Check Info Callout */}
-              <div className="p-2.5 bg-secondary/30 rounded-lg border border-border/80 flex items-start gap-2 text-[11px] text-muted-foreground">
-                <Info className="h-3.5 w-3.5 text-solar-400 shrink-0 mt-0.5" />
+              <div className="p-2.5 bg-amber-50/80 dark:bg-slate-800/80 rounded-lg border border-amber-200 dark:border-slate-700 flex items-start gap-2 text-[11px] text-slate-800 dark:text-slate-200">
+                <Info className="h-3.5 w-3.5 text-amber-600 dark:text-solar-400 shrink-0 mt-0.5" />
                 <span>
                   <strong>Phase 5 Live Inventory Connected:</strong> Every item is checked against physical on-hand minus active reserved stock. Shortages are highlighted below without blocking quotation preparation. Stock is reserved only upon Sales Order acceptance.
                 </span>
               </div>
 
               {/* Table */}
-              <div className="rounded-xl border border-border bg-card/60 overflow-hidden">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 overflow-hidden shadow-2xs">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-secondary/60 text-muted-foreground border-b border-border">
+                  <thead className="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
                     <tr>
                       <th className="py-2.5 px-3">Product Name & Stock Status</th>
                       <th className="py-2.5 px-2 w-20 text-center">HSN</th>
@@ -1733,13 +1733,13 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                       <th className="py-2.5 px-2 w-10 text-center"></th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/40">
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                     {items.map((item, index) => {
                       const stockInfo = getStockStatus(item);
                       const calculatedRow = calcResult.items[index];
 
                       return (
-                        <tr key={item.id} className="hover:bg-secondary/30 transition-colors">
+                        <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                           <td className="py-2 px-3">
                             <input
                               type="text"
@@ -1747,25 +1747,25 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
                               value={item.productName}
                               onChange={(e) => updateItemRow(item.id, { productName: e.target.value })}
                               placeholder="e.g. Solar Modules (620 Wp DCR TOPCon Bifacial)"
-                              className="w-full px-2 py-1 bg-background border border-input rounded text-foreground font-medium outline-none focus:ring-1 focus:ring-solar-500 mb-1"
+                              className="w-full px-2 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 font-medium outline-none focus:ring-1 focus:ring-solar-500 mb-1"
                             />
                             
                             {/* Stock Availability Badge */}
                             <div className="flex items-center gap-2">
                               {stockInfo.inInventory ? (
                                 stockInfo.isShortage ? (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 flex items-center gap-1">
-                                    <AlertTriangle className="h-3 w-3 text-rose-400" />
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 flex items-center gap-1">
+                                    <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
                                     <span>Stock Shortage: Avail {stockInfo.available} (Need {item.quantity})</span>
                                   </span>
                                 ) : (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                                    <Check className="h-3 w-3 text-emerald-400" />
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                                    <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                                     <span>In Stock: Available {stockInfo.available}</span>
                                   </span>
                                 )
                               ) : (
-                                <span className="text-[10px] text-muted-foreground/80 italic">
+                                <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium italic">
                                   Standard BOM component
                                 </span>
                               )}
@@ -1863,13 +1863,13 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[10px] text-muted-foreground mr-0.5">Quick Presets:</span>
+                <span className="text-[10px] text-slate-700 dark:text-slate-300 font-bold mr-0.5">Quick Presets:</span>
                 {TEMPLATE_10_BOM_PRESETS.slice(0, 4).map((p, i) => (
                   <button
                     key={i}
                     type="button"
                     onClick={() => addPresetItem(p)}
-                    className="px-2 py-0.5 rounded bg-secondary/60 hover:bg-secondary text-[10px] text-slate-300 hover:text-white border border-border transition-colors"
+                    className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[10px] text-slate-800 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white font-medium border border-slate-300 dark:border-slate-600 transition-colors cursor-pointer"
                   >
                     + {p.name.split('(')[0]}
                   </button>
@@ -1950,47 +1950,47 @@ export const QuotationFormModal: React.FC<QuotationFormModalProps> = ({
               </div>
 
               {/* Calculations Card */}
-              <div className="p-4 rounded-xl border border-border bg-card/80 space-y-2">
-                <div className="flex items-center justify-between pb-2 border-b border-border">
-                  <span className="font-bold text-foreground flex items-center gap-1.5">
-                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700">
+                  <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                     Verified Cost Summary
                   </span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20 font-mono font-bold">
                     Math Verified
                   </span>
                 </div>
 
                 <div className="space-y-1.5 text-xs">
-                  <div className="flex justify-between items-center text-muted-foreground">
+                  <div className="flex justify-between items-center text-slate-700 dark:text-slate-300 font-medium">
                     <span>Taxable Subtotal:</span>
-                    <span className="font-mono text-foreground font-medium">
+                    <span className="font-mono text-slate-900 dark:text-white font-bold">
                       {formatCurrencyINR(calcResult.taxableAmount)}
                     </span>
                   </div>
 
-                  <div className="flex justify-between items-center text-muted-foreground">
+                  <div className="flex justify-between items-center text-slate-700 dark:text-slate-300 font-medium">
                     <span>Composite GST:</span>
-                    <span className="font-mono text-foreground font-medium">
+                    <span className="font-mono text-slate-900 dark:text-white font-bold">
                       {formatCurrencyINR(calcResult.totalTax)}
                     </span>
                   </div>
 
-                  <div className="flex justify-between items-center text-sm font-bold text-foreground pt-1.5 border-t border-border">
+                  <div className="flex justify-between items-center text-sm font-bold text-slate-900 dark:text-white pt-1.5 border-t border-slate-200 dark:border-slate-700">
                     <span>Total Project Cost (Incl GST):</span>
-                    <span className="font-mono font-bold text-solar-400">
+                    <span className="font-mono font-black text-amber-700 dark:text-solar-400">
                       {formatCurrencyINR(calcResult.grandTotal)}
                     </span>
                   </div>
 
-                  <div className="flex justify-between items-center text-xs text-emerald-400 pt-1">
+                  <div className="flex justify-between items-center text-xs text-emerald-700 dark:text-emerald-400 font-bold pt-1">
                     <span>Total Subsidy (National + State):</span>
                     <span className="font-mono font-bold">
                       -{formatCurrencyINR((Number(nationalSubsidy) || 0) + (Number(stateSubsidy) || 0))}
                     </span>
                   </div>
 
-                  <div className="flex justify-between items-center text-sm font-black text-emerald-400 pt-1 border-t border-emerald-500/30">
+                  <div className="flex justify-between items-center text-sm font-black text-emerald-800 dark:text-emerald-300 pt-1 border-t border-emerald-500/30">
                     <span>Final Net Customer Cost:</span>
                     <span className="font-mono">
                       {formatCurrencyINR(Math.max(0, calcResult.grandTotal - ((Number(nationalSubsidy) || 0) + (Number(stateSubsidy) || 0))))}

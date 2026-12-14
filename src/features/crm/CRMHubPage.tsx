@@ -147,7 +147,7 @@ export const CRMHubPage: React.FC = () => {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
-  const [leadViewMode, setLeadViewMode] = useState<'kanban' | 'table'>('table');
+  const [leadViewMode, setLeadViewMode] = useState<'kanban' | 'table'>('kanban');
 
   // Modal Open States
   const [isLeadFormOpen, setIsLeadFormOpen] = useState(false);

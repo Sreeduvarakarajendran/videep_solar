@@ -198,9 +198,25 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
-        <p className="text-center text-xs text-slate-400 mt-6">
-          VIDEEP SOLAR SYSTEMS • Desktop Edition
-        </p>
+        {/* Footer Navigation Links */}
+        <div className="mt-6 flex flex-col items-center gap-2 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-xs">
+            <Link to="/privacy-policy" className="hover:text-navy-900 hover:underline transition-colors font-medium text-slate-600">
+              Privacy Policy
+            </Link>
+            <span className="text-slate-300">•</span>
+            <Link to="/terms-of-service" className="hover:text-navy-900 hover:underline transition-colors font-medium text-slate-600">
+              Terms of Service
+            </Link>
+            <span className="text-slate-300">•</span>
+            <Link to="/delete-account" className="hover:text-navy-900 hover:underline transition-colors font-medium text-slate-600">
+              Account Deletion
+            </Link>
+          </div>
+          <p className="text-[11px] text-slate-400">
+            © {new Date().getFullYear()} VIDEEP SOLAR SYSTEMS • All rights reserved
+          </p>
+        </div>
       </div>
     </div>
   );

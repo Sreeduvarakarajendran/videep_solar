@@ -4,6 +4,7 @@ import {
   Text, 
   StyleSheet, 
   ScrollView, 
+  KeyboardAvoidingView,
   TouchableOpacity, 
   Alert,
   Modal,
@@ -477,8 +478,19 @@ export const SiteSurveyWizard: React.FC<SiteSurveyWizardProps> = ({
         </View>
       )}
 
-      {/* Tab Contents ScrollView */}
-      <ScrollView style={styles.formScroll} contentContainerStyle={styles.formScrollContent}>
+      {/* Tab Contents ScrollView with Keyboard Awareness */}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+      >
+        <ScrollView 
+          style={styles.formScroll} 
+          contentContainerStyle={[styles.formScrollContent, { paddingBottom: 80 }]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets={true}
+        >
         
         {/* ========================================================================= */}
         {/* TAB 1: GENERAL & EB CONNECTION */}
@@ -1012,6 +1024,7 @@ export const SiteSurveyWizard: React.FC<SiteSurveyWizardProps> = ({
           </TouchableOpacity>
         </View>
       </ScrollView>
+    </KeyboardAvoidingView>
 
       {/* ========================================================================= */}
       {/* SURVEY PREVIEW MODAL */}

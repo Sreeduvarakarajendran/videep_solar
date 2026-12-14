@@ -84,25 +84,20 @@ export const InventoryPage: React.FC = () => {
     else setRefreshing(true);
 
     try {
-      // 1. Seed or fetch default locations & categories if empty
-      let locs = await inventoryService.getLocations(orgId);
-      if (locs.length === 0) {
-        locs = await inventoryService.seedDefaultLocations(orgId);
-      }
+      // 1. Fetch locations & categories non-blockingly so missing/restricted collections never block products
+      const [locs, cats] = await Promise.all([
+        inventoryService.getLocations(orgId).catch(() => []),
+        inventoryService.getCategories(orgId).catch(() => []),
+      ]);
       setLocations(locs);
-
-      let cats = await inventoryService.getCategories(orgId);
-      if (cats.length === 0) {
-        cats = await inventoryService.seedDefaultCategories(orgId);
-      }
       setCategories(cats);
 
       // 2. Fetch products, movements, transfers & stats
       const [prodsList, movementsList, transfersList, allLocStocks, dashStats] = await Promise.all([
         inventoryService.getProducts(orgId),
-        inventoryService.getStockMovements(orgId, 100),
-        inventoryService.getTransfers(orgId),
-        inventoryService.getAllLocationStocks(orgId),
+        inventoryService.getStockMovements(orgId, 100).catch(() => []),
+        inventoryService.getTransfers(orgId).catch(() => []),
+        inventoryService.getAllLocationStocks(orgId).catch(() => []),
         inventoryService.getInventoryDashboardStats(orgId),
       ]);
 
@@ -120,8 +115,9 @@ export const InventoryPage: React.FC = () => {
       } else if (lowStockItems.length > 0) {
         showNotification(`Alert: ${lowStockItems.length} products have fallen below reorder level.`, 'info');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error loading inventory:', err);
+      showNotification(err?.message || 'Failed to load inventory products from Firebase.', 'warning');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -130,7 +126,52 @@ export const InventoryPage: React.FC = () => {
 
   useEffect(() => {
     loadInventoryData();
-  }, [loadInventoryData]);
+
+    // Real-time listener for cross-device product & dashboard metric synchronization
+    const unsubscribe = inventoryService.subscribeToProducts(
+      orgId,
+      (liveProducts) => {
+        setProducts(liveProducts);
+        let totalPhysicalStock = 0;
+        let totalReservedStock = 0;
+        let totalDamagedStock = 0;
+        let totalStockValue = 0;
+        let lowStockCount = 0;
+        let outOfStockCount = 0;
+
+        for (const p of liveProducts) {
+          totalPhysicalStock += p.totalPhysicalStock || 0;
+          totalReservedStock += p.totalReservedStock || 0;
+          totalDamagedStock += p.totalDamagedStock || 0;
+          totalStockValue += (p.totalPhysicalStock || 0) * (p.purchasePrice || 0);
+          const available = (p.totalPhysicalStock || 0) - (p.totalReservedStock || 0);
+          if (available <= 0) {
+            outOfStockCount++;
+          } else if (available <= (p.reorderLevel || 10)) {
+            lowStockCount++;
+          }
+        }
+
+        setStats((prev) => ({
+          totalProducts: liveProducts.length,
+          totalPhysicalStock,
+          totalReservedStock,
+          totalAvailableStock: Math.max(0, totalPhysicalStock - totalReservedStock),
+          totalDamagedStock,
+          totalStockValue,
+          lowStockCount,
+          outOfStockCount,
+          locationWiseStock: prev?.locationWiseStock || [],
+          recentMovements: prev?.recentMovements || [],
+        }));
+      },
+      (err) => {
+        showNotification(`Real-time sync warning: ${err.message}`, 'warning');
+      }
+    );
+
+    return () => unsubscribe();
+  }, [orgId, loadInventoryData, showNotification]);
 
   // Filtered Products (Memoized)
   const filteredProducts = useMemo(() => {
@@ -529,7 +570,7 @@ export const InventoryPage: React.FC = () => {
                           </td>
                           <td className="py-3 px-4 text-slate-600">
                             <span className="inline-block px-2 py-0.5 rounded text-[10px] bg-slate-100 text-slate-700 font-medium border border-slate-200">
-                              {p.category}
+                              {p.category || 'General'}
                             </span>
                           </td>
                           <td className="py-3 px-4">
@@ -948,7 +989,6 @@ export const InventoryPage: React.FC = () => {
             loadInventoryData(true);
           }}
           productToEdit={editingProduct}
-          categories={categories}
           locations={locations}
         />
       )}

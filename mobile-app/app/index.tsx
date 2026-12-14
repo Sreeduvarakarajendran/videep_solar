@@ -14,10 +14,10 @@ import { BrandSplash } from '../src/components/common/BrandSplash';
 // - Total baseline splash duration: 2400ms (exact match to 2400ms breathing loop)
 // - Safety fallback timeout:    3500ms (prevents indefinite hanging)
 // ============================================================================
-const MIN_SPLASH_DURATION = 2000;
-const ROLE_TRANSITION_DELAY = 400;
-const LOGIN_TRANSITION_DELAY = 300;
-const SAFETY_TIMEOUT = 3500;
+const MIN_SPLASH_DURATION = 800;
+const ROLE_TRANSITION_DELAY = 150;
+const LOGIN_TRANSITION_DELAY = 100;
+const SAFETY_TIMEOUT = 2500;
 
 export default function AppEntryScreen() {
   const [statusMessage, setStatusMessage] = useState('Checking cloud authentication...');

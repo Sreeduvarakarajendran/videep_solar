@@ -19,7 +19,7 @@ export interface TextInputProps extends RNTextInputProps {
   rightIcon?: React.ReactNode;
 }
 
-export const TextInput: React.FC<TextInputProps> = ({
+export const TextInput = React.forwardRef<any, TextInputProps>(({
   label,
   error,
   helperText,
@@ -31,7 +31,7 @@ export const TextInput: React.FC<TextInputProps> = ({
   onFocus,
   onBlur,
   ...rest
-}) => {
+}, ref) => {
   const [isFocused, setIsFocused] = useState(false);
 
   return (
@@ -46,14 +46,22 @@ export const TextInput: React.FC<TextInputProps> = ({
       <View
         style={[
           styles.inputContainer,
+          rest.multiline ? { minHeight: 80, alignItems: 'flex-start', paddingTop: 8 } : null,
           isFocused ? styles.inputFocused : null,
           error ? styles.inputError : null,
         ]}
       >
         {leftIcon ? <View style={styles.iconSlot}>{leftIcon}</View> : null}
         <RNTextInput
-          placeholderTextColor={colors.brand.slate400}
-          style={[styles.input, style]}
+          ref={ref}
+          underlineColorAndroid="transparent"
+          placeholderTextColor={rest.placeholderTextColor || colors.brand.slate500}
+          textAlignVertical={rest.multiline ? 'top' : 'center'}
+          style={[
+            styles.input, 
+            rest.multiline ? { height: '100%', minHeight: 64 } : null,
+            style
+          ]}
           onFocus={(e) => {
             setIsFocused(true);
             onFocus?.(e);
@@ -74,7 +82,7 @@ export const TextInput: React.FC<TextInputProps> = ({
       ) : null}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

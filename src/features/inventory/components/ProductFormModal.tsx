@@ -7,14 +7,13 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { inventoryService, CreateProductInput } from '@/services/inventoryService';
-import { Product, Category, Location, ProductUnit } from '@/types';
+import { Product, Location, ProductUnit } from '@/types';
 
 interface ProductFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (product: Product) => void;
   productToEdit?: Product | null;
-  categories: Category[];
   locations: Location[];
 }
 
@@ -23,7 +22,6 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   onClose,
   onSuccess,
   productToEdit,
-  categories,
   locations,
 }) => {
   const { user, profile } = useAuthStore();
@@ -31,8 +29,6 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
-  const [category, setCategory] = useState('');
-  const [categoryId, setCategoryId] = useState('');
   const [description, setDescription] = useState('');
   const [unit, setUnit] = useState<ProductUnit>('NOS');
   const [purchasePrice, setPurchasePrice] = useState<string>('0');
@@ -56,8 +52,6 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     if (productToEdit) {
       setName(productToEdit.name);
       setSku(productToEdit.sku);
-      setCategory(productToEdit.category);
-      setCategoryId(productToEdit.categoryId);
       setDescription(productToEdit.description || '');
       setUnit(productToEdit.unit || 'NOS');
       setPurchasePrice(String(productToEdit.purchasePrice || 0));
@@ -72,15 +66,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     } else {
       setName('');
       setSku(`SOL-${Date.now().toString(36).toUpperCase()}`);
-      if (categories.length > 0) {
-        setCategory(categories[0].name);
-        setCategoryId(categories[0].id);
-        setTaxRate(String(categories[0].defaultGstRate || 12));
-      } else {
-        setCategory('Solar Panels');
-        setCategoryId('');
-        setTaxRate('12');
-      }
+      setTaxRate('18');
       setDescription('');
       setUnit('NOS');
       setPurchasePrice('0');
@@ -93,19 +79,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setInitialLocationId(locations[0]?.id || '');
     }
     setError(null);
-  }, [isOpen, productToEdit, categories, locations]);
-
-  const handleCategoryChange = (catName: string) => {
-    setCategory(catName);
-    const found = categories.find(c => c.name === catName);
-    if (found) {
-      setCategoryId(found.id);
-      setTaxRate(String(found.defaultGstRate || 12));
-    }
-  };
+  }, [isOpen, productToEdit, locations]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
 
     if (!name.trim()) {
@@ -117,6 +95,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       return;
     }
 
+    const parsedOpeningStock = Math.max(0, parseInt(initialStock, 10) || 0);
+    if (!productToEdit && parsedOpeningStock > 0 && !initialLocationId.trim()) {
+      setError('Please select a receiving warehouse location for opening stock.');
+      return;
+    }
+
     setLoading(true);
     try {
       if (productToEdit) {
@@ -125,8 +109,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           {
             name: name.trim(),
             sku: sku.trim().toUpperCase(),
-            category: category.trim(),
-            categoryId: categoryId || productToEdit.categoryId,
+            ...(productToEdit.category ? { category: productToEdit.category } : {}),
+            ...(productToEdit.categoryId ? { categoryId: productToEdit.categoryId } : {}),
             description: description.trim(),
             unit,
             purchasePrice: Math.max(0, parseFloat(purchasePrice) || 0),
@@ -146,8 +130,6 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           organizationId: orgId,
           sku: sku.trim().toUpperCase(),
           name: name.trim(),
-          category: category.trim(),
-          categoryId,
           description: description.trim(),
           unit,
           purchasePrice: Math.max(0, parseFloat(purchasePrice) || 0),
@@ -157,8 +139,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           reorderLevel: Math.max(0, parseInt(reorderLevel) || 0),
           active,
           imageUrl: imageUrl.trim() || undefined,
-          initialStock: Math.max(0, parseInt(initialStock) || 0),
-          initialLocationId: initialLocationId || undefined,
+          initialStock: parsedOpeningStock,
+          initialLocationId: parsedOpeningStock > 0 ? initialLocationId : undefined,
         };
 
         const created = await inventoryService.createProduct(input, {
@@ -170,7 +152,15 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       }
     } catch (err: any) {
       console.error('Failed to save product:', err);
-      setError(err.message || 'Failed to save product to inventory.');
+      const code = err?.code || '';
+      const msg = err?.message || '';
+      if (code === 'permission-denied' || msg.toLowerCase().includes('permission')) {
+        setError('Permission denied: Your account does not have permission to save inventory products.');
+      } else if (code === 'unavailable' || msg.toLowerCase().includes('network') || msg.toLowerCase().includes('offline')) {
+        setError('Network error: Unable to reach Firebase. Please check your internet connection and retry.');
+      } else {
+        setError(msg || 'Failed to save product to inventory.');
+      }
     } finally {
       setLoading(false);
     }
@@ -240,23 +230,6 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 onChange={(e) => setSku(e.target.value.toUpperCase())}
                 className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground font-mono focus:ring-1 focus:ring-solar-500 outline-none uppercase"
               />
-            </div>
-
-            <div>
-              <label className="block text-muted-foreground font-medium mb-1">
-                Category *
-              </label>
-              <select
-                value={category}
-                onChange={(e) => handleCategoryChange(e.target.value)}
-                className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.name}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
             </div>
 
             <div>

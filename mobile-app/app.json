@@ -28,7 +28,8 @@
         "backgroundColor": "#F8FAFC"
       },
       "package": "com.videepsolar.app",
-      "versionCode": 3,
+      "versionCode": 4,
+      "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "CAMERA",
@@ -48,16 +49,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      [
-        "expo-router",
-        {
-          "asyncRoutes": {
-            "android": "development",
-            "ios": "development",
-            "web": true
-          }
-        }
-      ],
+      "expo-router",
       [
         "expo-location",
         {
@@ -83,13 +75,6 @@
       "policy": "appVersion"
     },
     "extra": {
-      "router": {
-        "asyncRoutes": {
-          "android": "development",
-          "ios": "development",
-          "web": true
-        }
-      },
       "eas": {
         "projectId": "75f42f65-aa5a-42e8-a544-cc70d93e3a11"
       }

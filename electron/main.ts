@@ -21,25 +21,34 @@ if (process.platform === 'linux') {
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 
 // Set application name and user data directory in /tmp for sandbox compatibility
-app.name = 'Videep Solar Systems';
-try {
-  app.setPath('userData', path.join('/tmp', 'videep-solar-app-userData'));
-} catch { }
+app.name = 'VIDEEP SOLAR';
+app.setAppUserModelId('com.videepsolar.desktop');
+
+if (!app.isPackaged && process.platform !== 'win32') {
+  try {
+    app.setPath('userData', path.join('/tmp', 'videep-solar-app-userData'));
+  } catch { }
+}
 
 let mainWindow: BrowserWindowType | null = null;
 
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
 function createWindow() {
+  const iconPath = app.isPackaged
+    ? path.join(appDir, '../dist/assets/icon.png')
+    : path.join(appDir, '../src/assets/icon.png');
+
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    title: 'Videep Solar Systems - CRM, Inventory & Billing',
+    title: 'VIDEEP SOLAR',
     backgroundColor: '#0f172a',
     frame: true, // Native Windows 10/11 titlebar or custom frameless with controls
     autoHideMenuBar: true,
+    icon: iconPath,
     webPreferences: {
       // SECURE ELECTRON SETTINGS AS SPECIFIED
       contextIsolation: true,
@@ -162,6 +171,7 @@ async function setupAutoUpdater() {
     const { autoUpdater } = await import('electron-updater');
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.allowDowngrade = false;
 
     autoUpdater.on('checking-for-update', () => {
       mainWindow?.webContents.send('updater:status', { status: 'checking' });

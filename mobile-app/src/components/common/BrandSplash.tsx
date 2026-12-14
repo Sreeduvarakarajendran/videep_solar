@@ -1,8 +1,8 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Image, Animated, Platform, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, Image, Animated, Platform, StatusBar, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Zap } from 'lucide-react-native';
 import { colors } from '../../config/theme';
-import { ElectricLogo } from './ElectricLogo';
 
 interface BrandSplashProps {
   statusMessage?: string;
@@ -13,23 +13,38 @@ export const BrandSplash: React.FC<BrandSplashProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  const glowOpacity = useRef(new Animated.Value(0.4)).current;
 
   useEffect(() => {
     Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.05,
-          duration: 1000,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1000,
-          useNativeDriver: true,
-        }),
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(pulseAnim, {
+            toValue: 1.04,
+            duration: 1200,
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulseAnim, {
+            toValue: 1,
+            duration: 1200,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(glowOpacity, {
+            toValue: 0.85,
+            duration: 1200,
+            useNativeDriver: true,
+          }),
+          Animated.timing(glowOpacity, {
+            toValue: 0.4,
+            duration: 1200,
+            useNativeDriver: true,
+          }),
+        ]),
       ])
     ).start();
-  }, [pulseAnim]);
+  }, [pulseAnim, glowOpacity]);
 
   const topSafeInset = Math.max(
     insets.top,
@@ -37,10 +52,9 @@ export const BrandSplash: React.FC<BrandSplashProps> = ({
   );
 
   return (
-    <View style={[styles.container, { paddingTop: topSafeInset, paddingBottom: Math.max(insets.bottom, 24) }]}>
-      {/* 1. Header Brand Container */}
+    <View style={[styles.container, { paddingTop: topSafeInset + 16, paddingBottom: Math.max(insets.bottom, 24) }]}>
+      {/* 1. Header Brand Container with Authentic Logo */}
       <View style={styles.brandContainer}>
-        {/* Actual Videep Solar Company Logo Asset */}
         <Animated.View style={[styles.logoCard, { transform: [{ scale: pulseAnim }] }]}>
           <Image 
             source={require('../../../assets/logo.png')} 
@@ -51,38 +65,23 @@ export const BrandSplash: React.FC<BrandSplashProps> = ({
         <Text style={styles.brandTitle}>VIDEEP SOLAR</Text>
         <Text style={styles.brandSubtitle}>SYSTEMS PRIVATE LIMITED</Text>
         <View style={styles.badgeContainer}>
+          <Zap size={13} color={colors.brand.amber600} style={{ marginRight: 4 }} />
           <Text style={styles.appEdition}>Enterprise Mobile 2.0</Text>
         </View>
       </View>
 
-      {/* 2. Centre Animation & Live Status Area */}
+      {/* 2. Centre Status Area (Pure Native - Fast & Clean) */}
       <View style={styles.pulseContainer}>
-        {/* React Bits ElectricLogo WebGL Animation */}
-        <ElectricLogo
-          color={colors.brand.amber500}
-          glowColor={colors.brand.amber200}
-          scale={0.65}
-          strands={3}
-          bend={0.4}
-          crackle={0.8}
-          arcs={0.5}
-          speed={1.5}
-          intensity={0.8}
-          glow={0.8}
-          thickness={1.3}
-          flicker={0.25}
-          fill={0}
-          interactive={false}
-          cursorIntensity={0}
-          cursorRadius={80}
-          theme="light"
-          width={220}
-          height={170}
-        />
+        {/* Subtle Brand Emblem Glow */}
+        <Animated.View style={[styles.glowBadge, { opacity: glowOpacity, transform: [{ scale: pulseAnim }] }]}>
+          <View style={styles.glowInner}>
+            <Zap size={32} color={colors.brand.amber500} />
+          </View>
+        </Animated.View>
 
         {/* Live Authentication Status Pill */}
         <View style={styles.statusBadgeContainer}>
-          <View style={styles.activeDot} />
+          <ActivityIndicator size="small" color={colors.brand.amber600} style={{ marginRight: 8 }} />
           <Text style={styles.statusText}>{statusMessage}</Text>
         </View>
       </View>
@@ -99,46 +98,57 @@ export const BrandSplash: React.FC<BrandSplashProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.brand.slate50,
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 56,
+    paddingVertical: 48,
     paddingHorizontal: 24,
   },
   brandContainer: {
     alignItems: 'center',
-    marginTop: 36,
+    marginTop: 20,
   },
   logoCard: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     marginBottom: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 3,
   },
   logoImage: {
-    width: 180,
-    height: 70,
+    width: 220,
+    height: 82,
   },
   brandTitle: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '800',
     color: colors.brand.navy900,
     letterSpacing: 1.5,
   },
   brandSubtitle: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: colors.brand.amber600,
     letterSpacing: 1.2,
-    marginTop: 3,
+    marginTop: 4,
   },
   badgeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: colors.brand.amber100,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 14,
+    marginTop: 10,
     borderWidth: 1,
     borderColor: colors.brand.amber500,
   },
@@ -152,28 +162,44 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: '100%',
   },
+  glowBadge: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#FEF3C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 20,
+    borderWidth: 1.5,
+    borderColor: '#FDE68A',
+  },
+  glowInner: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 2,
+    shadowColor: '#D97706',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+  },
   statusBadgeContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.brand.amber50,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    marginTop: 8,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: colors.brand.amber200,
-    shadowColor: colors.brand.amber500,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
     elevation: 2,
-  },
-  activeDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: colors.brand.amber600,
-    marginRight: 8,
   },
   statusText: {
     fontSize: 12,
@@ -191,7 +217,7 @@ const styles = StyleSheet.create({
   },
   versionText: {
     fontSize: 11,
-    color: colors.brand.slate400,
+    color: colors.brand.slate500,
     marginTop: 2,
   },
 });

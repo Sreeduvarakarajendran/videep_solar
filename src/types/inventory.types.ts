@@ -50,8 +50,8 @@ export interface Product {
   organizationId: string;
   sku: string; // e.g. "SOL-PNL-550-MONO"
   name: string;
-  category: string; // Category Name
-  categoryId: string;
+  category?: string; // Optional Category Name (preserved for legacy products)
+  categoryId?: string;
   description: string;
   unit: ProductUnit;
   purchasePrice: number;

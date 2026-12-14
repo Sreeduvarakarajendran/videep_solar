@@ -7,6 +7,7 @@ import {
   updateDoc, 
   query, 
   where, 
+  onSnapshot,
   limit, 
   runTransaction
 } from 'firebase/firestore';
@@ -47,7 +48,7 @@ export interface CreateProductInput {
   organizationId: string;
   sku?: string;
   name: string;
-  category: string;
+  category?: string;
   categoryId?: string;
   description?: string;
   unit: Product['unit'];
@@ -144,16 +145,21 @@ export const inventoryService = {
       return localTestStore.getLocations();
     }
 
-    const locRef = collection(db, 'locations');
-    const q = query(locRef, where('organizationId', '==', organizationId));
-    const snap = await getDocs(q);
+    try {
+      const locRef = collection(db, 'locations');
+      const q = query(locRef, where('organizationId', '==', organizationId));
+      const snap = await getDocs(q);
 
-    if (snap.empty) {
-      return await this.seedDefaultLocations(organizationId);
+      if (snap.empty) {
+        return await this.seedDefaultLocations(organizationId);
+      }
+
+      const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Location));
+      return list.sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0));
+    } catch (err) {
+      console.warn('[InventoryService]: Unable to fetch locations from Firestore:', err);
+      return [];
     }
-
-    const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Location));
-    return list.sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0));
   },
 
   async seedDefaultLocations(organizationId: string): Promise<Location[]> {
@@ -273,15 +279,20 @@ export const inventoryService = {
   // =========================================================================
 
   async getCategories(organizationId: string): Promise<Category[]> {
-    const catRef = collection(db, 'categories');
-    const q = query(catRef, where('organizationId', '==', organizationId));
-    const snap = await getDocs(q);
+    try {
+      const catRef = collection(db, 'categories');
+      const q = query(catRef, where('organizationId', '==', organizationId));
+      const snap = await getDocs(q);
 
-    if (snap.empty) {
-      return await this.seedDefaultCategories(organizationId);
+      if (snap.empty) {
+        return await this.seedDefaultCategories(organizationId);
+      }
+
+      return snap.docs.map(d => ({ id: d.id, ...d.data() } as Category));
+    } catch (err) {
+      console.warn('[InventoryService]: Unable to fetch categories from Firestore:', err);
+      return [];
     }
-
-    return snap.docs.map(d => ({ id: d.id, ...d.data() } as Category));
   },
 
   async seedDefaultCategories(organizationId: string): Promise<Category[]> {
@@ -359,6 +370,32 @@ export const inventoryService = {
     return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   },
 
+  subscribeToProducts(
+    organizationId: string,
+    onUpdate: (products: Product[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    if (localTestStore.isTestModeActive()) {
+      onUpdate(localTestStore.getProducts());
+      return () => {};
+    }
+
+    const prodRef = collection(db, 'products');
+    const q = query(prodRef, where('organizationId', '==', organizationId));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Product));
+        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        onUpdate(list);
+      },
+      (err) => {
+        console.error('[InventoryService]: Products real-time listener error:', err);
+        if (onError) onError(err);
+      }
+    );
+  },
+
   async getProductById(productId: string): Promise<Product | null> {
     const snap = await getDoc(doc(db, 'products', productId));
     if (!snap.exists()) return null;
@@ -381,14 +418,20 @@ export const inventoryService = {
     const taxRate = Number(input.taxRate) || 18;
 
     const initialStock = Math.max(0, Number(input.initialStock) || 0);
+    if (initialStock > 0 && !input.initialLocationId?.trim()) {
+      throw new Error('A valid receiving warehouse location is required when opening stock is greater than zero.');
+    }
+
+    const cleanCategory = input.category?.trim();
+    const cleanCategoryId = input.categoryId?.trim();
 
     const product: Product = {
       id: prodRef.id,
       organizationId: input.organizationId,
       sku,
       name: input.name.trim(),
-      category: input.category.trim(),
-      categoryId: input.categoryId || `cat_${input.category.toLowerCase().replace(/\s+/g, '_')}`,
+      ...(cleanCategory ? { category: cleanCategory } : {}),
+      ...(cleanCategoryId ? { categoryId: cleanCategoryId } : {}),
       description: input.description?.trim() || '',
       unit: input.unit || 'NOS',
       purchasePrice,
@@ -414,6 +457,16 @@ export const inventoryService = {
 
     // If initial stock provided and location specified, create locationStock & movement ledger
     if (initialStock > 0 && input.initialLocationId) {
+      let locName = 'Initial Location Stock';
+      try {
+        const locSnap = await getDoc(doc(db, 'locations', input.initialLocationId));
+        if (locSnap.exists()) {
+          locName = (locSnap.data() as Location).name || locName;
+        }
+      } catch {
+        // Fallback to default label if locations collection is restricted
+      }
+
       const locStockDocId = `${input.organizationId}_${product.id}_${input.initialLocationId}`;
       const locStockRef = doc(db, 'locationStock', locStockDocId);
 
@@ -424,6 +477,7 @@ export const inventoryService = {
         productName: product.name,
         sku: product.sku,
         locationId: input.initialLocationId,
+        locationName: locName,
         physicalStock: initialStock,
         reservedStock: 0,
         availableStock: initialStock,
@@ -444,7 +498,7 @@ export const inventoryService = {
         productName: product.name,
         sku: product.sku,
         locationId: input.initialLocationId,
-        locationName: 'Initial Location Stock',
+        locationName: locName,
         quantity: initialStock,
         beforeQuantity: 0,
         afterQuantity: initialStock,

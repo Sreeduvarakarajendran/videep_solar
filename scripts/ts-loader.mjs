@@ -9,6 +9,16 @@ function tryFile(filePath) {
   if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
     return filePath;
   }
+  if (filePath.endsWith('.js')) {
+    const tsFile = filePath.slice(0, -3) + '.ts';
+    if (fs.existsSync(tsFile) && fs.statSync(tsFile).isFile()) {
+      return tsFile;
+    }
+    const tsxFile = filePath.slice(0, -3) + '.tsx';
+    if (fs.existsSync(tsxFile) && fs.statSync(tsxFile).isFile()) {
+      return tsxFile;
+    }
+  }
   for (const ext of extensions) {
     if (fs.existsSync(filePath + ext) && fs.statSync(filePath + ext).isFile()) {
       return filePath + ext;

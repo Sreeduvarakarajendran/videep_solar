@@ -2177,7 +2177,7 @@ export const DashboardPage: React.FC = () => {
                         <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
                           <span>SKU: <strong className="font-mono text-slate-700">{p.sku}</strong></span>
                           <span>•</span>
-                          <span>Category: <strong className="text-slate-700">{p.category}</strong></span>
+                          <span>Category: <strong className="text-slate-700">{p.category || 'General'}</strong></span>
                         </div>
                       </div>
                       <div className="text-right">

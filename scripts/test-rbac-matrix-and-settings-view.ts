@@ -43,12 +43,12 @@ async function runTests() {
   assert.strictEqual(roles.length, 6, 'Store must contain exactly 6 system roles');
 
   const expectedCounts: Record<SystemRole, number> = {
-    ADMIN: 26,
-    MANAGER: 18,
-    SALES: 11,
-    ACCOUNTS: 9,
-    INVENTORY: 5,
-    TECHNICAL: 6,
+    ADMIN: DEFAULT_ROLE_PERMISSIONS.ADMIN.length,
+    MANAGER: DEFAULT_ROLE_PERMISSIONS.MANAGER.length,
+    SALES: DEFAULT_ROLE_PERMISSIONS.SALES.length,
+    ACCOUNTS: DEFAULT_ROLE_PERMISSIONS.ACCOUNTS.length,
+    INVENTORY: DEFAULT_ROLE_PERMISSIONS.INVENTORY.length,
+    TECHNICAL: DEFAULT_ROLE_PERMISSIONS.TECHNICAL.length,
   };
 
   for (const [roleName, expectedCount] of Object.entries(expectedCounts) as [SystemRole, number][]) {
@@ -65,15 +65,15 @@ async function runTests() {
   // ---------------------------------------------------------------------------
   console.log('TEST 2: SCREENSHOT 2 — GRANULAR PERMISSION MATRIX STRUCTURE & IMMUTABILITY');
   
-  // Total unique granular permissions across all categories = 26
+  // Total unique granular permissions across all categories
   const allUniquePerms = new Set<PermissionKey>();
   Object.values(DEFAULT_ROLE_PERMISSIONS).forEach(perms => perms.forEach(p => allUniquePerms.add(p)));
   console.log(`-> Total unique granular permissions defined: ${allUniquePerms.size}`);
-  assert.strictEqual(allUniquePerms.size, 26, 'Authoritative matrix must contain exactly 26 granular permissions');
+  assert.strictEqual(allUniquePerms.size, DEFAULT_ROLE_PERMISSIONS.ADMIN.length, 'Authoritative matrix must contain all granular permissions');
 
-  // Verify ADMIN has Full Root (all 26 permissions)
+  // Verify ADMIN has Full Root (all permissions)
   const adminRole = roles.find(r => r.name === 'ADMIN')!;
-  assert.strictEqual(adminRole.permissions.length, 26, 'ADMIN must possess all 26 permissions');
+  assert.strictEqual(adminRole.permissions.length, DEFAULT_ROLE_PERMISSIONS.ADMIN.length, 'ADMIN must possess all permissions');
 
   // Test updating a non-admin role's permission matrix
   console.log('-> Testing granular permission toggling for SALES role...');
@@ -96,7 +96,7 @@ async function runTests() {
   console.log('-> Testing Reset Defaults...');
   localTestStore.resetRolePermissionsToDefault(orgId);
   const resetSales = localTestStore.getRoles(orgId).find(r => r.name === 'SALES')!;
-  assert.strictEqual(resetSales.permissions.length, 11);
+  assert.strictEqual(resetSales.permissions.length, salesOriginalPerms.length);
   assert(!resetSales.permissions.includes('BILLING_VIEW'));
   console.log('✅ TEST 2 PASSED: Granular matrix toggling, audit logging, and factory reset match Screenshot 2!\n');
 

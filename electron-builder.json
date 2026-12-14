@@ -1,24 +1,33 @@
 {
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
   "appId": "com.videepsolar.desktop",
-  "productName": "Videep Solar Systems",
-  "copyright": "Copyright © 2024 Videep Solar Systems",
+  "productName": "VIDEEP SOLAR",
+  "copyright": "Copyright © 2024 VIDEEP SOLAR",
   "directories": {
-    "output": "release"
+    "output": "release",
+    "buildResources": "build"
   },
   "files": [
     "dist",
     "dist-electron"
   ],
   "win": {
+    "executableName": "Videep Solar",
     "target": [
       {
         "target": "nsis",
         "arch": [
           "x64"
         ]
+      },
+      {
+        "target": "portable",
+        "arch": [
+          "x64"
+        ]
       }
     ],
+    "icon": "build/icon.ico",
     "requestedExecutionLevel": "asInvoker"
   },
   "nsis": {
@@ -28,7 +37,15 @@
     "deleteAppDataOnUninstall": false,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "Videep Solar Systems"
+    "shortcutName": "VIDEEP SOLAR",
+    "installerIcon": "build/installerIcon.ico",
+    "uninstallerIcon": "build/uninstallerIcon.ico",
+    "installerHeaderIcon": "build/icon.ico",
+    "runAfterFinish": true,
+    "artifactName": "Videep-Solar-Setup-${version}.${ext}"
+  },
+  "portable": {
+    "artifactName": "Videep-Solar-${version}-portable.${ext}"
   },
   "publish": {
     "provider": "github",

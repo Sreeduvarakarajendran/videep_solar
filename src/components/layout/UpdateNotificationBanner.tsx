@@ -1,0 +1,150 @@
+import React, { useEffect, useState } from 'react';
+import { Download, RefreshCw, AlertCircle, CheckCircle2, X, RotateCw } from 'lucide-react';
+
+interface UpdateStatusPayload {
+  status: 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
+  version?: string;
+  percent?: number;
+  message?: string;
+}
+
+export const UpdateNotificationBanner: React.FC = () => {
+  const [updateState, setUpdateState] = useState<UpdateStatusPayload | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const [confirmUnsaved, setConfirmUnsaved] = useState(false);
+
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.onUpdateStatus) return;
+
+    const unsubscribe = api.onUpdateStatus((data: UpdateStatusPayload) => {
+      if (data.status === 'not-available' || data.status === 'checking') {
+        return;
+      }
+      setDismissed(false);
+      setUpdateState(data);
+    });
+
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, []);
+
+  if (!window.electronAPI || !updateState || dismissed) {
+    return null;
+  }
+
+  const handleRestartAndInstall = () => {
+    const openDialog = document.querySelector('[role="dialog"], .fixed.inset-0.z-50');
+    if (openDialog && !confirmUnsaved) {
+      setConfirmUnsaved(true);
+      return;
+    }
+    window.electronAPI?.quitAndInstall?.();
+  };
+
+  const handleRetry = () => {
+    setConfirmUnsaved(false);
+    setUpdateState({ status: 'checking' });
+    window.electronAPI?.checkForUpdates?.().catch(() => {
+      setUpdateState({ status: 'error', message: 'Unable to reach update server.' });
+    });
+  };
+
+  return (
+    <div className="fixed bottom-4 right-4 z-[100] max-w-sm w-full bg-white border border-slate-200 rounded-xl shadow-2xl p-4 text-xs animate-in fade-in slide-in-from-bottom-4 duration-200 print:hidden">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2.5">
+          {updateState.status === 'available' || updateState.status === 'downloading' ? (
+            <Download className="h-4 w-4 text-amber-500 shrink-0 mt-0.5 animate-bounce" />
+          ) : updateState.status === 'downloaded' ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
+          )}
+
+          <div className="space-y-1">
+            {updateState.status === 'available' && (
+              <>
+                <p className="font-bold text-slate-900">
+                  Update v{updateState.version || 'New'} Available
+                </p>
+                <p className="text-slate-500">
+                  Downloading update in the background...
+                </p>
+              </>
+            )}
+
+            {updateState.status === 'downloading' && (
+              <>
+                <p className="font-bold text-slate-900">
+                  Downloading Update ({updateState.percent ?? 0}%)
+                </p>
+                <div className="w-56 h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1">
+                  <div
+                    className="h-full bg-amber-500 transition-all duration-300"
+                    style={{ width: `${Math.min(100, Math.max(0, updateState.percent ?? 0))}%` }}
+                  />
+                </div>
+              </>
+            )}
+
+            {updateState.status === 'downloaded' && (
+              <>
+                <p className="font-bold text-slate-900">
+                  Update v{updateState.version || ''} Ready to Install
+                </p>
+                <p className="text-slate-500">
+                  {confirmUnsaved
+                    ? 'A form or dialog appears open. Save any unsaved work before restarting.'
+                    : 'Your local settings and data are preserved. Restart to apply.'}
+                </p>
+                <div className="flex items-center gap-2 pt-1.5">
+                  <button
+                    onClick={handleRestartAndInstall}
+                    className="px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCw className="h-3.5 w-3.5 text-solar-400" />
+                    <span>{confirmUnsaved ? 'Confirm Restart & Install' : 'Restart & Install'}</span>
+                  </button>
+                  <button
+                    onClick={() => setDismissed(true)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium cursor-pointer"
+                  >
+                    Later
+                  </button>
+                </div>
+              </>
+            )}
+
+            {updateState.status === 'error' && (
+              <>
+                <p className="font-bold text-rose-700">Auto-Update Check Failed</p>
+                <p className="text-slate-500 break-words">
+                  {updateState.message || 'Could not check for updates.'}
+                </p>
+                <div className="flex items-center gap-2 pt-1.5">
+                  <button
+                    onClick={handleRetry}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Retry</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        <button
+          onClick={() => setDismissed(true)}
+          className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+          aria-label="Dismiss update notification"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+};

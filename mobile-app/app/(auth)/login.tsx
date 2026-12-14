@@ -154,10 +154,12 @@ export default function LoginScreen() {
           styles.scrollContainer,
           {
             paddingTop: Math.max(insets.top, 28),
-            paddingBottom: Math.max(insets.bottom, 24),
+            paddingBottom: Math.max(insets.bottom, 48),
           }
         ]} 
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets={true}
       >
         {/* Brand Header with Company Logo */}
         <View style={styles.header}>
