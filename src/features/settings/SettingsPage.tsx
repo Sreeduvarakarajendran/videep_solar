@@ -1,25 +1,67 @@
 import React, { useEffect, useState } from 'react';
-import { Settings, Building2, Sliders } from 'lucide-react';
+import { Settings, Building2, Sliders, RefreshCw, CheckCircle2, Monitor, Globe, Smartphone } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { authService } from '@/services/authService';
+import { releaseService, PlatformReleaseMetadata } from '@/services/releaseService';
 import { Organization } from '@/types';
 
 export const SettingsPage: React.FC = () => {
   const { profile, organization: storeOrg } = useAuthStore();
   const orgId = storeOrg?.id || profile?.organizationId || 'org_videep_local_test';
   const [org, setOrg] = useState<Organization | null>(storeOrg);
+  const [releaseMeta, setReleaseMeta] = useState<PlatformReleaseMetadata | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
+  const installed = releaseService.getInstalledVersionInfo();
 
   useEffect(() => {
     const load = async () => {
       try {
-        const data = await authService.getOrganization(orgId);
+        const [data, rel] = await Promise.all([
+          authService.getOrganization(orgId),
+          releaseService.getReleaseMetadata(orgId),
+        ]);
         if (data) setOrg(data);
+        setReleaseMeta(rel);
       } catch (err) {
         console.error('Failed to load organization settings:', err);
       }
     };
     load();
   }, [orgId]);
+
+  const handleManualUpdateCheck = async () => {
+    setCheckingUpdate(true);
+    setUpdateCheckMsg(null);
+    try {
+      if (window.electronAPI?.checkForUpdates) {
+        const res = await window.electronAPI.checkForUpdates();
+        if (res?.error) {
+          setUpdateCheckMsg(`Update check error: ${res.error}`);
+        } else if (res?.updateInfo?.version && res.updateInfo.version !== installed.version) {
+          setUpdateCheckMsg(`Update v${res.updateInfo.version} detected! Downloading in background.`);
+        } else {
+          setUpdateCheckMsg(`You are on the latest desktop version (v${installed.version}).`);
+        }
+      } else {
+        const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.buildId && data.buildId !== installed.buildId) {
+            setUpdateCheckMsg(`New web version v${data.version} is live. Refresh your browser to update.`);
+          } else {
+            setUpdateCheckMsg(`Web application is up to date (v${installed.version}).`);
+          }
+        } else {
+          setUpdateCheckMsg(`Running Web v${installed.version}.`);
+        }
+      }
+    } catch {
+      setUpdateCheckMsg('Unable to check for updates right now. Please check your internet connection.');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   return (
     <div className="space-y-4 max-w-[1600px] mx-auto p-4 md:p-6 bg-[#f8fafc] text-slate-800 min-h-screen">
@@ -124,6 +166,85 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* 4. Centralized Software Updates & Cross-Platform Version Status */}
+      <div className="p-5 rounded-xl border border-slate-200/90 bg-white shadow-2xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Software Updates & Cross-Platform Version Status
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Installed on this device: <strong>{installed.platform} v{installed.version}</strong>
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={handleManualUpdateCheck}
+            disabled={checkingUpdate}
+            className="px-3.5 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50 cursor-pointer self-start sm:self-auto"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 text-solar-400 ${checkingUpdate ? 'animate-spin' : ''}`} />
+            <span>{checkingUpdate ? 'Checking...' : 'Check for Updates'}</span>
+          </button>
+        </div>
+
+        {updateCheckMsg && (
+          <div className="mb-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 font-medium">
+            {updateCheckMsg}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 rounded-lg bg-slate-50/70 border border-slate-200/80 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <Globe className="h-4 w-4 text-sky-600" />
+              <div>
+                <span className="font-bold text-slate-900 block">Web Portal</span>
+                <span className="text-[11px] text-slate-500">Firebase Hosting Auto-Refresh</span>
+              </div>
+            </div>
+            <span className="font-mono font-bold text-slate-800 bg-white px-2 py-1 rounded border border-slate-200">
+              v{releaseMeta?.webVersion || '1.0.0'}
+            </span>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-slate-50/70 border border-slate-200/80 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <Monitor className="h-4 w-4 text-amber-600" />
+              <div>
+                <span className="font-bold text-slate-900 block">Windows Desktop</span>
+                <span className="text-[11px] text-slate-500">GitHub Releases Auto-Updater</span>
+              </div>
+            </div>
+            <span className="font-mono font-bold text-slate-800 bg-white px-2 py-1 rounded border border-slate-200">
+              v{releaseMeta?.windowsVersion || '1.0.0'}
+            </span>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-slate-50/70 border border-slate-200/80 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <Smartphone className="h-4 w-4 text-emerald-600" />
+              <div>
+                <span className="font-bold text-slate-900 block">Android Mobile</span>
+                <span className="text-[11px] text-slate-500">Expo EAS OTA (Build {releaseMeta?.androidVersionCode || 4})</span>
+              </div>
+            </div>
+            <span className="font-mono font-bold text-slate-800 bg-white px-2 py-1 rounded border border-slate-200">
+              v{releaseMeta?.androidVersion || '1.0.0'}
+            </span>
+          </div>
+        </div>
+
+        {releaseMeta?.releaseNotes && (
+          <p className="mt-3 text-[11px] text-slate-500">
+            <strong>Latest Release Notes:</strong> {releaseMeta.releaseNotes}
+          </p>
+        )}
       </div>
     </div>
   );

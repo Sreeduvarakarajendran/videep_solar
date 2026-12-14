@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Download, RefreshCw, AlertCircle, CheckCircle2, X, RotateCw } from 'lucide-react';
 
 interface UpdateStatusPayload {
-  status: 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
+  status: 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'web-available';
   version?: string;
   percent?: number;
   message?: string;
+  releaseNotes?: string;
 }
 
 export const UpdateNotificationBanner: React.FC = () => {
@@ -15,32 +16,62 @@ export const UpdateNotificationBanner: React.FC = () => {
 
   useEffect(() => {
     const api = window.electronAPI;
-    if (!api?.onUpdateStatus) return;
+    if (api?.onUpdateStatus) {
+      const unsubscribe = api.onUpdateStatus((data: UpdateStatusPayload) => {
+        if (data.status === 'not-available' || data.status === 'checking') {
+          return;
+        }
+        setDismissed(false);
+        setUpdateState(data);
+      });
 
-    const unsubscribe = api.onUpdateStatus((data: UpdateStatusPayload) => {
-      if (data.status === 'not-available' || data.status === 'checking') {
-        return;
+      return () => {
+        if (typeof unsubscribe === 'function') unsubscribe();
+      };
+    }
+
+    // Web mode: check /version.json periodically so open browser tabs detect new Firebase Hosting deployments
+    const currentBuildId = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '';
+    const checkWebVersion = async () => {
+      try {
+        const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.buildId && currentBuildId && data.buildId !== currentBuildId) {
+          setDismissed(false);
+          setUpdateState({
+            status: 'web-available',
+            version: data.version,
+          });
+        }
+      } catch {
+        // Ignore offline/network errors silently
       }
-      setDismissed(false);
-      setUpdateState(data);
-    });
+    };
 
+    const initialTimer = setTimeout(checkWebVersion, 10000);
+    const interval = setInterval(checkWebVersion, 30 * 60 * 1000);
     return () => {
-      if (typeof unsubscribe === 'function') unsubscribe();
+      clearTimeout(initialTimer);
+      clearInterval(interval);
     };
   }, []);
 
-  if (!window.electronAPI || !updateState || dismissed) {
+  if (!updateState || dismissed) {
     return null;
   }
 
-  const handleRestartAndInstall = () => {
+  const handleRestartOrRefresh = () => {
     const openDialog = document.querySelector('[role="dialog"], .fixed.inset-0.z-50');
     if (openDialog && !confirmUnsaved) {
       setConfirmUnsaved(true);
       return;
     }
-    window.electronAPI?.quitAndInstall?.();
+    if (updateState.status === 'web-available') {
+      window.location.reload();
+    } else {
+      window.electronAPI?.quitAndInstall?.();
+    }
   };
 
   const handleRetry = () => {
@@ -57,7 +88,7 @@ export const UpdateNotificationBanner: React.FC = () => {
         <div className="flex items-start gap-2.5">
           {updateState.status === 'available' || updateState.status === 'downloading' ? (
             <Download className="h-4 w-4 text-amber-500 shrink-0 mt-0.5 animate-bounce" />
-          ) : updateState.status === 'downloaded' ? (
+          ) : updateState.status === 'downloaded' || updateState.status === 'web-available' ? (
             <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
           ) : (
             <AlertCircle className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
@@ -70,7 +101,7 @@ export const UpdateNotificationBanner: React.FC = () => {
                   Update v{updateState.version || 'New'} Available
                 </p>
                 <p className="text-slate-500">
-                  Downloading update in the background...
+                  {updateState.releaseNotes || 'Downloading update in the background...'}
                 </p>
               </>
             )}
@@ -89,23 +120,36 @@ export const UpdateNotificationBanner: React.FC = () => {
               </>
             )}
 
-            {updateState.status === 'downloaded' && (
+            {(updateState.status === 'downloaded' || updateState.status === 'web-available') && (
               <>
                 <p className="font-bold text-slate-900">
-                  Update v{updateState.version || ''} Ready to Install
+                  {updateState.status === 'web-available'
+                    ? `New Web Version ${updateState.version ? `v${updateState.version} ` : ''}Available`
+                    : `Update v${updateState.version || ''} Ready to Install`}
                 </p>
+                {updateState.releaseNotes && (
+                  <p className="text-slate-600 font-medium">{updateState.releaseNotes}</p>
+                )}
                 <p className="text-slate-500">
                   {confirmUnsaved
                     ? 'A form or dialog appears open. Save any unsaved work before restarting.'
+                    : updateState.status === 'web-available'
+                    ? 'Your session and Firebase data are preserved. Refresh to load the latest version.'
                     : 'Your local settings and data are preserved. Restart to apply.'}
                 </p>
                 <div className="flex items-center gap-2 pt-1.5">
                   <button
-                    onClick={handleRestartAndInstall}
+                    onClick={handleRestartOrRefresh}
                     className="px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <RotateCw className="h-3.5 w-3.5 text-solar-400" />
-                    <span>{confirmUnsaved ? 'Confirm Restart & Install' : 'Restart & Install'}</span>
+                    <span>
+                      {confirmUnsaved
+                        ? 'Confirm Restart'
+                        : updateState.status === 'web-available'
+                        ? 'Refresh Now'
+                        : 'Restart & Install'}
+                    </span>
                   </button>
                   <button
                     onClick={() => setDismissed(true)}

@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { AppState } from 'react-native';
 import { Stack } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -20,7 +21,17 @@ export default function RootLayout() {
     const timer = setTimeout(() => {
       checkForOTAUpdateSafely();
     }, 3000);
-    return () => clearTimeout(timer);
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        checkForOTAUpdateSafely();
+      }
+    });
+
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
   }, []);
 
   return (

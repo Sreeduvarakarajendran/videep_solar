@@ -4,16 +4,41 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 import { defineConfig } from 'vite'
 import electron from 'vite-plugin-electron'
 import path from 'path'
+import fs from 'fs'
+
+const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'));
+const buildId = `${pkg.version}-${Date.now()}`;
+
+function emitWebVersionManifest() {
+  return {
+    name: 'emit-web-version-manifest',
+    writeBundle(options: { dir?: string }) {
+      const outDir = options.dir || path.resolve(__dirname, 'dist');
+      try {
+        fs.mkdirSync(outDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(outDir, 'version.json'),
+          JSON.stringify({ version: pkg.version, buildId, builtAt: new Date().toISOString() }, null, 2)
+        );
+      } catch {}
+    },
+  };
+}
 
 // https://vitejs.dev/config/
 export default defineConfig(({ command, mode }) => {
   const isWebMode = Boolean(process.env.NO_ELECTRON) || mode === 'web';
 
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version),
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     esbuild: {
       jsx: 'automatic',
     },
     plugins: [
+      emitWebVersionManifest(),
       ...(!isWebMode
         ? [
             electron([

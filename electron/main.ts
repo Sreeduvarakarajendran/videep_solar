@@ -31,6 +31,18 @@ if (!app.isPackaged && process.platform !== 'win32') {
 }
 
 let mainWindow: BrowserWindowType | null = null;
+let updateCheckInterval: ReturnType<typeof setInterval> | null = null;
+
+function formatReleaseNotes(notes: unknown): string | undefined {
+  if (typeof notes === 'string') return notes.replace(/<[^>]+>/g, '').trim() || undefined;
+  if (Array.isArray(notes)) {
+    return notes
+      .map((n: any) => (typeof n?.note === 'string' ? n.note.replace(/<[^>]+>/g, '').trim() : ''))
+      .filter(Boolean)
+      .join(' • ') || undefined;
+  }
+  return undefined;
+}
 
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
@@ -182,6 +194,7 @@ async function setupAutoUpdater() {
         status: 'available',
         version: info?.version,
         releaseDate: info?.releaseDate,
+        releaseNotes: formatReleaseNotes(info?.releaseNotes),
       });
     });
 
@@ -206,6 +219,7 @@ async function setupAutoUpdater() {
       mainWindow?.webContents.send('updater:status', {
         status: 'downloaded',
         version: info?.version,
+        releaseNotes: formatReleaseNotes(info?.releaseNotes),
       });
     });
 
@@ -223,6 +237,15 @@ async function setupAutoUpdater() {
         console.warn('[AutoUpdater]: Automatic check failed:', err?.message);
       });
     }, 5000);
+
+    // Check periodically every 4 hours while the application remains open
+    const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
+    if (updateCheckInterval) clearInterval(updateCheckInterval);
+    updateCheckInterval = setInterval(() => {
+      autoUpdater.checkForUpdatesAndNotify().catch((err: any) => {
+        console.warn('[AutoUpdater]: Periodic check failed:', err?.message);
+      });
+    }, FOUR_HOURS_MS);
   } catch (err) {
     console.warn('[AutoUpdater]: Module not available or initialized:', err);
   }
@@ -256,6 +279,13 @@ app.whenReady().then(() => {
       createWindow();
     }
   });
+});
+
+app.on('will-quit', () => {
+  if (updateCheckInterval) {
+    clearInterval(updateCheckInterval);
+    updateCheckInterval = null;
+  }
 });
 
 app.on('window-all-closed', () => {

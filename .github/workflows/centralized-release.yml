@@ -1,0 +1,204 @@
+name: Centralized Approved Release Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Semantic release version (e.g. 1.0.1)'
+        required: true
+        default: '1.0.1'
+      release_notes:
+        description: 'User-facing release notes shown in update notifications'
+        required: true
+        default: 'Bug fixes and performance improvements.'
+      deploy_web:
+        description: 'Deploy Web Portal to Firebase Hosting'
+        type: boolean
+        default: false
+      build_windows:
+        description: 'Build & Publish Windows Installer (electron-updater)'
+        type: boolean
+        default: false
+      publish_android_ota:
+        description: 'Publish compatible Android EAS OTA update'
+        type: boolean
+        default: false
+      build_android_aab:
+        description: 'Build new signed Android AAB (native changes only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  validate-and-test:
+    name: 1. Validate TypeScript & Run All Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - name: Validate Release Version & Guardrails
+        run: |
+          node -e "
+            const fs = require('fs');
+            const v = '${{ inputs.version }}';
+            if (!/^\d+\.\d+\.\d+$/.test(v)) {
+              console.error('Invalid semver:', v);
+              process.exit(1);
+            }
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const toNum = s => s.split('.').map(Number);
+            const [a1,a2,a3] = toNum(v);
+            const [b1,b2,b3] = toNum(pkg.version);
+            const cmp = (a1-b1)*1e6 + (a2-b2)*1e3 + (a3-b3);
+            if (cmp < 0) {
+              console.error('Downgrade blocked:', v, '<', pkg.version);
+              process.exit(1);
+            }
+            const ota = '${{ inputs.publish_android_ota }}' === 'true';
+            const aab = '${{ inputs.build_android_aab }}' === 'true';
+            if (ota && aab) {
+              console.error('Cannot publish Android OTA and build new native AAB simultaneously.');
+              process.exit(1);
+            }
+            const appJson = JSON.parse(fs.readFileSync('mobile-app/app.json', 'utf8'));
+            if (ota && appJson.expo?.runtimeVersion?.policy !== 'appVersion') {
+              console.error('OTA blocked: runtimeVersion.policy must be appVersion');
+              process.exit(1);
+            }
+            console.log('Version & compatibility guardrails passed:', v);
+          "
+      - run: npm test
+      - name: Install & Test Mobile App
+        working-directory: mobile-app
+        run: |
+          npm ci
+          ../node_modules/.bin/tsc -p tsconfig.json --noEmit
+          npm test
+
+  deploy-web:
+    name: 2. Build & Deploy Web (Firebase Hosting)
+    needs: validate-and-test
+    if: ${{ inputs.deploy_web }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - name: Build Web Production Bundle
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN || 'videep-solar.firebaseapp.com' }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID || 'videep-solar' }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET || 'videep-solar.firebasestorage.app' }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID || '882310689378' }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID || '1:882310689378:web:45b35bf9bc434d18bc173b' }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID || 'G-ESRRGZE0QX' }}
+        run: npm run build:web
+      - name: Verify Web Build & version.json
+        run: |
+          test -f dist/index.html
+          test -d dist/assets
+          test -f dist/version.json
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_VIDEEP_SOLAR }}
+          channelId: live
+          projectId: videep-solar
+
+  release-windows:
+    name: 3. Build & Publish Windows Auto-Update Release
+    needs: validate-and-test
+    if: ${{ inputs.build_windows }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - name: Build Electron Renderer & Main
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN || 'videep-solar.firebaseapp.com' }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID || 'videep-solar' }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET || 'videep-solar.firebasestorage.app' }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID || '882310689378' }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID || '1:882310689378:web:45b35bf9bc434d18bc173b' }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID || 'G-ESRRGZE0QX' }}
+        run: npm run build:renderer
+      - name: Package & Publish Installer + latest.yml
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: npx electron-builder --win --publish always
+      - name: Verify Windows Installer & latest.yml
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path release -Filter "*.exe" -Recurse
+          $yml = Get-ChildItem -Path release -Filter "latest.yml" -Recurse
+          if ($exe.Count -eq 0 -or $yml.Count -eq 0) {
+            Write-Error "Missing Windows installer (.exe) or latest.yml!"
+            exit 1
+          }
+          Write-Host "Verified $($exe[0].Name) and $($yml[0].FullName)"
+
+  release-android-ota:
+    name: 4. Publish Android EAS OTA Update
+    needs: validate-and-test
+    if: ${{ inputs.publish_android_ota }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: mobile-app/package-lock.json
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - working-directory: mobile-app
+        run: npm ci
+      - working-directory: mobile-app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx eas-cli update --channel production --message "${{ inputs.version }}: ${{ inputs.release_notes }}" --non-interactive
+
+  release-android-aab:
+    name: 5. Build Signed Android Production AAB
+    needs: validate-and-test
+    if: ${{ inputs.build_android_aab }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: mobile-app/package-lock.json
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - working-directory: mobile-app
+        run: npm ci
+      - working-directory: mobile-app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx eas-cli build --platform android --profile production --non-interactive
