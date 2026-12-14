@@ -153,7 +153,8 @@ jobs:
       - working-directory: mobile-app
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx eas-cli update --channel production --message "${{ inputs.version }}: ${{ inputs.release_notes }}" --non-interactive
+        run: |
+          npx eas-cli update --channel production --message "${{ inputs.version }}: ${{ inputs.release_notes }}" --non-interactive
 
   release-android-aab:
     name: 5. Build Signed Android Production AAB
