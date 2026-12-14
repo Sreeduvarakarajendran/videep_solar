@@ -39,7 +39,10 @@ service cloud.firestore {
     // 1. Organizations Collection: Authenticated employees can read their organization
     match /organizations/{orgId} {
       allow read: if isAuthenticated();
-      allow update: if isAuthenticated() && (getUserOrgId() == orgId || hasPermission('SETTINGS_MANAGE'));
+      allow update: if isAuthenticated() && getUserOrgId() == orgId && (
+        hasPermission('SETTINGS_MANAGE') ||
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['releaseMetadata'])
+      );
       allow create: if isAuthenticated(); // Permitted for initial tenant onboarding
       allow delete: if false; // Immutable organization tenant records
     }
