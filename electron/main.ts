@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, net } from 'electron';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserWindow as BrowserWindowType } from 'electron';
@@ -173,6 +174,61 @@ ipcMain.handle('dialog:show-save-pdf', async (_event: any, defaultFilename: stri
   return result.filePath;
 });
 
+interface UpdateDiagnostics {
+  installedVersion: string;
+  availableVersion: string | null;
+  osVersion: string;
+  architecture: string;
+  lastCheckTimestamp: string | null;
+  downloadStatus: 'idle' | 'downloading' | 'downloaded' | 'failed';
+  installStatus: 'idle' | 'ready' | 'failed';
+  uiStatus:
+    | 'Checking for updates'
+    | 'Up to date'
+    | 'Update available'
+    | 'Downloading'
+    | 'Ready to install'
+    | 'Installation failed'
+    | 'Retry required';
+  errorCode: string | null;
+  errorMessage: string | null;
+  networkStatus: 'online' | 'offline' | 'github-unreachable';
+}
+
+const updateDiagnostics: UpdateDiagnostics = {
+  installedVersion: app.getVersion(),
+  availableVersion: null,
+  osVersion: `${process.platform} ${os.release()}`,
+  architecture: process.arch,
+  lastCheckTimestamp: null,
+  downloadStatus: 'idle',
+  installStatus: 'idle',
+  uiStatus: 'Up to date',
+  errorCode: null,
+  errorMessage: null,
+  networkStatus: 'online',
+};
+
+let lastCheckEpochMs = 0;
+let checkInFlight = false;
+
+function classifyNetworkStatus(err?: any): UpdateDiagnostics['networkStatus'] {
+  if (!net.isOnline()) return 'offline';
+  const msg = String(err?.message || '').toLowerCase();
+  const code = String(err?.code || '').toLowerCase();
+  if (
+    msg.includes('etimedout') ||
+    msg.includes('econnrefused') ||
+    msg.includes('enotfound') ||
+    msg.includes('network') ||
+    msg.includes('err_internet_disconnected') ||
+    code.includes('net')
+  ) {
+    return 'github-unreachable';
+  }
+  return 'online';
+}
+
 // Auto-updater setup for Windows production desktop builds
 async function setupAutoUpdater() {
   if (isDev) {
@@ -186,77 +242,162 @@ async function setupAutoUpdater() {
     autoUpdater.allowDowngrade = false;
 
     autoUpdater.on('checking-for-update', () => {
-      mainWindow?.webContents.send('updater:status', { status: 'checking' });
+      updateDiagnostics.installedVersion = app.getVersion();
+      updateDiagnostics.lastCheckTimestamp = new Date().toISOString();
+      updateDiagnostics.uiStatus = 'Checking for updates';
+      updateDiagnostics.errorCode = null;
+      updateDiagnostics.errorMessage = null;
+      updateDiagnostics.networkStatus = net.isOnline() ? 'online' : 'offline';
+      mainWindow?.webContents.send('updater:status', {
+        status: 'checking',
+        diagnostics: { ...updateDiagnostics },
+      });
     });
 
     autoUpdater.on('update-available', (info: any) => {
+      updateDiagnostics.availableVersion = info?.version ?? null;
+      updateDiagnostics.uiStatus = 'Update available';
+      updateDiagnostics.downloadStatus = 'downloading';
+      updateDiagnostics.errorCode = null;
+      updateDiagnostics.errorMessage = null;
       mainWindow?.webContents.send('updater:status', {
         status: 'available',
         version: info?.version,
         releaseDate: info?.releaseDate,
         releaseNotes: formatReleaseNotes(info?.releaseNotes),
+        diagnostics: { ...updateDiagnostics },
       });
     });
 
     autoUpdater.on('update-not-available', (info: any) => {
+      updateDiagnostics.availableVersion = info?.version ?? app.getVersion();
+      updateDiagnostics.uiStatus = 'Up to date';
+      updateDiagnostics.downloadStatus = 'idle';
+      updateDiagnostics.errorCode = null;
+      updateDiagnostics.errorMessage = null;
       mainWindow?.webContents.send('updater:status', {
         status: 'not-available',
         version: info?.version,
+        diagnostics: { ...updateDiagnostics },
       });
     });
 
     autoUpdater.on('download-progress', (progress: any) => {
+      updateDiagnostics.uiStatus = 'Downloading';
+      updateDiagnostics.downloadStatus = 'downloading';
       mainWindow?.webContents.send('updater:status', {
         status: 'downloading',
         percent: Math.floor(progress?.percent || 0),
         bytesPerSecond: progress?.bytesPerSecond,
         transferred: progress?.transferred,
         total: progress?.total,
+        diagnostics: { ...updateDiagnostics },
       });
     });
 
     autoUpdater.on('update-downloaded', (info: any) => {
+      updateDiagnostics.availableVersion = info?.version ?? updateDiagnostics.availableVersion;
+      updateDiagnostics.downloadStatus = 'downloaded';
+      updateDiagnostics.installStatus = 'ready';
+      updateDiagnostics.uiStatus = 'Ready to install';
+      updateDiagnostics.errorCode = null;
+      updateDiagnostics.errorMessage = null;
       mainWindow?.webContents.send('updater:status', {
         status: 'downloaded',
         version: info?.version,
         releaseNotes: formatReleaseNotes(info?.releaseNotes),
+        diagnostics: { ...updateDiagnostics },
       });
     });
 
     autoUpdater.on('error', (err: any) => {
-      console.warn('[AutoUpdater Warning]:', err?.message);
+      const code = String(err?.code || 'ERR_UPDATE_CHECK');
+      const message = String(err?.message || 'Update check failed').slice(0, 300);
+      updateDiagnostics.networkStatus = classifyNetworkStatus(err);
+      if (updateDiagnostics.downloadStatus === 'downloading') {
+        updateDiagnostics.downloadStatus = 'failed';
+      }
+      updateDiagnostics.uiStatus = 'Retry required';
+      updateDiagnostics.errorCode = code;
+      updateDiagnostics.errorMessage = message;
+      console.warn('[AutoUpdater Warning]:', code, message);
       mainWindow?.webContents.send('updater:status', {
         status: 'error',
-        message: err?.message || 'Update check failed',
+        message,
+        diagnostics: { ...updateDiagnostics },
       });
     });
 
+    const runSafeUpdateCheck = async (reason: string) => {
+      if (checkInFlight) return;
+      if (!net.isOnline()) {
+        updateDiagnostics.lastCheckTimestamp = new Date().toISOString();
+        updateDiagnostics.networkStatus = 'offline';
+        updateDiagnostics.uiStatus = 'Retry required';
+        updateDiagnostics.errorCode = 'ERR_NETWORK_OFFLINE';
+        updateDiagnostics.errorMessage = 'No internet connection detected. Will retry when online.';
+        return;
+      }
+      checkInFlight = true;
+      lastCheckEpochMs = Date.now();
+      try {
+        await autoUpdater.checkForUpdatesAndNotify();
+      } catch (err: any) {
+        console.warn(`[AutoUpdater]: ${reason} check failed:`, err?.message);
+      } finally {
+        checkInFlight = false;
+      }
+    };
+
     // Check for updates automatically 5 seconds after startup
     setTimeout(() => {
-      autoUpdater.checkForUpdatesAndNotify().catch((err: any) => {
-        console.warn('[AutoUpdater]: Automatic check failed:', err?.message);
-      });
+      void runSafeUpdateCheck('startup');
     }, 5000);
 
     // Check periodically every 4 hours while the application remains open
     const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
     if (updateCheckInterval) clearInterval(updateCheckInterval);
     updateCheckInterval = setInterval(() => {
-      autoUpdater.checkForUpdatesAndNotify().catch((err: any) => {
-        console.warn('[AutoUpdater]: Periodic check failed:', err?.message);
-      });
+      void runSafeUpdateCheck('periodic-4h');
     }, FOUR_HOURS_MS);
+
+    // Check when the application returns to the foreground (throttled to 15 minutes)
+    const FOREGROUND_THROTTLE_MS = 15 * 60 * 1000;
+    mainWindow?.on('focus', () => {
+      if (Date.now() - lastCheckEpochMs >= FOREGROUND_THROTTLE_MS) {
+        void runSafeUpdateCheck('foreground');
+      }
+    });
   } catch (err) {
     console.warn('[AutoUpdater]: Module not available or initialized:', err);
   }
 }
 
+ipcMain.handle('app:get-update-diagnostics', async () => ({
+  ...updateDiagnostics,
+  installedVersion: app.getVersion(),
+  networkStatus: net.isOnline() ? updateDiagnostics.networkStatus : 'offline',
+}));
+
 ipcMain.handle('app:check-for-updates', async () => {
+  if (!net.isOnline()) {
+    updateDiagnostics.lastCheckTimestamp = new Date().toISOString();
+    updateDiagnostics.networkStatus = 'offline';
+    updateDiagnostics.uiStatus = 'Retry required';
+    updateDiagnostics.errorCode = 'ERR_NETWORK_OFFLINE';
+    updateDiagnostics.errorMessage = 'Internet connection is offline.';
+    return { error: updateDiagnostics.errorMessage, diagnostics: { ...updateDiagnostics } };
+  }
   try {
+    lastCheckEpochMs = Date.now();
     const { autoUpdater } = await import('electron-updater');
     return await autoUpdater.checkForUpdates();
   } catch (err: any) {
-    return { error: err?.message || 'Failed to check for updates' };
+    updateDiagnostics.networkStatus = classifyNetworkStatus(err);
+    updateDiagnostics.uiStatus = 'Retry required';
+    updateDiagnostics.errorCode = String(err?.code || 'ERR_UPDATE_CHECK');
+    updateDiagnostics.errorMessage = String(err?.message || 'Failed to check for updates').slice(0, 300);
+    return { error: updateDiagnostics.errorMessage, diagnostics: { ...updateDiagnostics } };
   }
 });
 
@@ -264,8 +405,20 @@ ipcMain.handle('app:quit-and-install', async () => {
   try {
     const { autoUpdater } = await import('electron-updater');
     autoUpdater.quitAndInstall(false, true);
-  } catch (err) {
+    return { ok: true };
+  } catch (err: any) {
+    const message = String(err?.message || 'Failed to launch installer').slice(0, 300);
+    updateDiagnostics.installStatus = 'failed';
+    updateDiagnostics.uiStatus = 'Installation failed';
+    updateDiagnostics.errorCode = String(err?.code || 'ERR_QUIT_AND_INSTALL');
+    updateDiagnostics.errorMessage = message;
+    mainWindow?.webContents.send('updater:status', {
+      status: 'error',
+      message,
+      diagnostics: { ...updateDiagnostics },
+    });
     console.error('Failed to quit and install update:', err);
+    return { error: message, diagnostics: { ...updateDiagnostics } };
   }
 });
 

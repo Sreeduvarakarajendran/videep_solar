@@ -1,12 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { Download, RefreshCw, AlertCircle, CheckCircle2, X, RotateCw } from 'lucide-react';
 
+interface UpdateDiagnostics {
+  installedVersion?: string;
+  availableVersion?: string | null;
+  osVersion?: string;
+  architecture?: string;
+  lastCheckTimestamp?: string | null;
+  downloadStatus?: string;
+  installStatus?: string;
+  uiStatus?: string;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  networkStatus?: string;
+}
+
 interface UpdateStatusPayload {
   status: 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'web-available';
   version?: string;
   percent?: number;
   message?: string;
   releaseNotes?: string;
+  diagnostics?: UpdateDiagnostics;
 }
 
 export const UpdateNotificationBanner: React.FC = () => {
@@ -61,7 +76,7 @@ export const UpdateNotificationBanner: React.FC = () => {
     return null;
   }
 
-  const handleRestartOrRefresh = () => {
+  const handleRestartOrRefresh = async () => {
     const openDialog = document.querySelector('[role="dialog"], .fixed.inset-0.z-50');
     if (openDialog && !confirmUnsaved) {
       setConfirmUnsaved(true);
@@ -70,7 +85,14 @@ export const UpdateNotificationBanner: React.FC = () => {
     if (updateState.status === 'web-available') {
       window.location.reload();
     } else {
-      window.electronAPI?.quitAndInstall?.();
+      const res = await window.electronAPI?.quitAndInstall?.();
+      if (res?.error) {
+        setUpdateState({
+          status: 'error',
+          message: res.error,
+          diagnostics: res.diagnostics,
+        });
+      }
     }
   };
 
@@ -163,10 +185,27 @@ export const UpdateNotificationBanner: React.FC = () => {
 
             {updateState.status === 'error' && (
               <>
-                <p className="font-bold text-rose-700">Auto-Update Check Failed</p>
-                <p className="text-slate-500 break-words">
-                  {updateState.message || 'Could not check for updates.'}
+                <p className="font-bold text-rose-700">
+                  {updateState.diagnostics?.uiStatus || 'Retry required'}
                 </p>
+                <p className="text-slate-600 break-words">
+                  {updateState.message || 'Could not check for or install updates.'}
+                </p>
+                {updateState.diagnostics && (
+                  <div className="mt-1 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-0.5">
+                    <div>
+                      Installed: <span className="font-semibold">v{updateState.diagnostics.installedVersion || '—'}</span>
+                      {updateState.diagnostics.availableVersion ? ` → Target: v${updateState.diagnostics.availableVersion}` : ''}
+                    </div>
+                    <div>
+                      System: {updateState.diagnostics.osVersion || 'win32'} ({updateState.diagnostics.architecture || 'x64'})
+                    </div>
+                    <div>
+                      Network: <span className="font-semibold">{updateState.diagnostics.networkStatus || 'unknown'}</span>
+                      {updateState.diagnostics.errorCode ? ` • Code: ${updateState.diagnostics.errorCode}` : ''}
+                    </div>
+                  </div>
+                )}
                 <div className="flex items-center gap-2 pt-1.5">
                   <button
                     onClick={handleRetry}

@@ -15,7 +15,8 @@ export interface ElectronAPI {
   closeWindow: () => Promise<void>;
   showSavePdfDialog: (defaultFilename: string) => Promise<string | null>;
   checkForUpdates?: () => Promise<any>;
-  quitAndInstall?: () => Promise<void>;
+  getUpdateDiagnostics?: () => Promise<any>;
+  quitAndInstall?: () => Promise<any>;
   onUpdateStatus?: (callback: (data: any) => void) => () => void;
 }
 
@@ -27,6 +28,7 @@ const api: ElectronAPI = {
   closeWindow: () => ipcRenderer.invoke('window:close'),
   showSavePdfDialog: (defaultFilename: string) => ipcRenderer.invoke('dialog:show-save-pdf', defaultFilename),
   checkForUpdates: () => ipcRenderer.invoke('app:check-for-updates'),
+  getUpdateDiagnostics: () => ipcRenderer.invoke('app:get-update-diagnostics'),
   quitAndInstall: () => ipcRenderer.invoke('app:quit-and-install'),
   onUpdateStatus: (callback: (data: any) => void) => {
     const subscription = (_event: any, data: any) => callback(data);
