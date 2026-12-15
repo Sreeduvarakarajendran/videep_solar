@@ -25,6 +25,15 @@ jobs:
         run: |
           npx electron-builder --win appx --config electron-builder.msix.json --publish never
 
+      - name: Dump AppxManifest.xml on Failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path release-msix -Filter "AppxManifest.xml" -Recurse | ForEach-Object {
+            Write-Host "=== $($_.FullName) ==="
+            Get-Content $_.FullName
+          }
+
       - name: Inspect Generated Package, Manifest & Checksum
         shell: pwsh
         run: |
