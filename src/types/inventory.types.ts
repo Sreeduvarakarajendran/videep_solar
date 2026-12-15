@@ -62,6 +62,9 @@ export interface Product {
   currentStock?: number;
   reservedStock?: number;
   active: boolean; // Product active status
+  isArchived?: boolean;
+  archivedAt?: string;
+  archivedBy?: string;
   imageUrl?: string;
   status: ProductStatus;
 

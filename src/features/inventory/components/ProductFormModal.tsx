@@ -3,7 +3,8 @@ import {
   X, 
   Package, 
   Check, 
-  AlertCircle
+  AlertCircle,
+  Trash2
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { inventoryService, CreateProductInput } from '@/services/inventoryService';
@@ -26,8 +27,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 }) => {
   const { user, profile } = useAuthStore();
   const orgId = profile?.organizationId || 'org_videep_default';
+  const isAdmin = profile?.role === 'ADMIN';
   const canManageInventory =
-    profile?.role === 'ADMIN' || profile?.role === 'INVENTORY' || profile?.role === 'MANAGER';
+    isAdmin || profile?.role === 'INVENTORY' || profile?.role === 'MANAGER';
 
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
@@ -146,12 +148,17 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             setLoading(false);
             return;
           }
+          if (!adjustmentReason.trim()) {
+            setError('Please enter a mandatory Stock Adjustment Reason.');
+            setLoading(false);
+            return;
+          }
           updated = await inventoryService.adjustPhysicalStockAbsolute({
             organizationId: orgId,
             productId: productToEdit.id,
             locationId: initialLocationId || locations[0]?.id || `loc_main_${orgId}`,
             newPhysicalStock: parsedNewPhysical,
-            reason: adjustmentReason.trim() || `Manual physical stock update (${prevPhysical} -> ${parsedNewPhysical} ${unit})`,
+            reason: adjustmentReason.trim(),
             user: actor,
           });
         }
@@ -456,10 +463,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               {canManageInventory && Number(physicalStockEdit) !== Number(productToEdit.totalPhysicalStock ?? 0) && (
                 <div>
                   <label className="block text-slate-700 font-medium mb-1">
-                    Stock Adjustment Reason (Auditable Movement)
+                    Stock Adjustment Reason (Mandatory Auditable Movement) *
                   </label>
                   <input
                     type="text"
+                    required
                     value={adjustmentReason}
                     onChange={(e) => setAdjustmentReason(e.target.value)}
                     placeholder="e.g. Physical warehouse count reconciliation"
@@ -498,28 +506,64 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold text-xs shadow-2xs transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-            >
-              {loading ? (
-                <span>Saving Product...</span>
-              ) : (
-                <>
-                  <Check className="h-4 w-4" />
-                  <span>{productToEdit ? 'Save Changes' : 'Create Product'}</span>
-                </>
+          <div className="flex items-center justify-between gap-2 pt-4 border-t border-slate-200">
+            <div>
+              {productToEdit && isAdmin && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={async () => {
+                    if (
+                      !window.confirm(
+                        `Archive/Delete product "${productToEdit.name}" (${productToEdit.sku})? Historical sales orders, invoices, and stock movements will remain intact.`
+                      )
+                    ) {
+                      return;
+                    }
+                    setLoading(true);
+                    try {
+                      await inventoryService.archiveProduct(orgId, productToEdit.id, {
+                        uid: user?.uid || 'admin',
+                        name: profile?.name || 'Admin',
+                      });
+                      onSuccess({ ...productToEdit, active: false, isArchived: true });
+                      onClose();
+                    } catch (err: any) {
+                      setError(err?.message || 'Failed to archive product.');
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-600 hover:text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Product</span>
+                </button>
               )}
-            </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold text-xs shadow-2xs transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                {loading ? (
+                  <span>Saving Product...</span>
+                ) : (
+                  <>
+                    <Check className="h-4 w-4" />
+                    <span>{productToEdit ? 'Save Changes' : 'Create Product'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </form>
       </div>

@@ -14,7 +14,9 @@ export const inventoryService = {
       where('organizationId', '==', organizationId)
     );
     const snap = await getDocs(q);
-    return snap.docs.map(d => {
+    return snap.docs
+      .filter(d => d.data().isArchived !== true)
+      .map(d => {
       const data = d.data();
       const physical = Number(data.totalPhysicalStock ?? data.physicalStock ?? data.currentStock ?? 0);
       const reserved = Number(data.totalReservedStock ?? data.reservedStock ?? 0);
@@ -56,7 +58,9 @@ export const inventoryService = {
     return onSnapshot(
       q,
       (snap) => {
-        const products = snap.docs.map((d) => {
+        const products = snap.docs
+          .filter((d) => d.data().isArchived !== true)
+          .map((d) => {
           const data = d.data();
           const physical = Number(data.totalPhysicalStock || data.currentStock || 0);
           const reserved = Number(data.totalReservedStock || data.reservedStock || 0);

@@ -393,7 +393,9 @@ export const inventoryService = {
       }
     }
 
-    const list = snap.docs.map((d) => {
+    const list = snap.docs
+      .filter((d) => d.data().isArchived !== true)
+      .map((d) => {
       const raw = d.data();
       const locAgg = locTotalsByProduct.get(d.id);
       const physical = Number(
@@ -439,7 +441,9 @@ export const inventoryService = {
     return onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => {
+        const list = snap.docs
+      .filter((d) => d.data().isArchived !== true)
+      .map((d) => {
           const raw = d.data();
           const physical = Number(raw.totalPhysicalStock ?? raw.physicalStock ?? raw.currentStock ?? 0);
           const reserved = Number(raw.totalReservedStock ?? raw.reservedStock ?? 0);
@@ -661,8 +665,15 @@ export const inventoryService = {
         };
       }
 
-      const locSnap = await transaction.get(locRef);
-      const locName = locSnap.exists() ? (locSnap.data() as Location).name : 'Main Warehouse';
+      let locName = 'Main Warehouse';
+      try {
+        const locSnap = await transaction.get(locRef);
+        if (locSnap.exists()) {
+          locName = (locSnap.data() as Location).name || locName;
+        }
+      } catch {
+        // Fallback label if location doc does not exist yet
+      }
 
       const locStockSnap = await transaction.get(locStockRef);
       const locData = locStockSnap.exists() ? (locStockSnap.data() as LocationStock) : null;
@@ -773,6 +784,42 @@ export const inventoryService = {
 
     await updateDoc(doc(db, 'products', productId), sanitizeData(updatedPayload));
     return { ...current, ...updatedPayload };
+  },
+
+  /**
+   * Admin-only soft delete / archive product.
+   * Preserves all historical sales orders, invoices, stock movements, and reports.
+   */
+  async archiveProduct(
+    organizationId: string,
+    productId: string,
+    actor: { uid: string; name: string }
+  ): Promise<{ archived: boolean; hasHistoricalReferences: boolean }> {
+    const prodRef = doc(db, 'products', productId);
+    const snap = await getDoc(prodRef);
+    if (!snap.exists()) {
+      throw new Error('Product not found.');
+    }
+
+    const movSnap = await getDocs(
+      query(
+        collection(db, 'stockMovements'),
+        where('organizationId', '==', organizationId),
+        where('productId', '==', productId)
+      )
+    ).catch(() => null);
+    const hasHistoricalReferences = Boolean(movSnap && !movSnap.empty);
+
+    const now = new Date().toISOString();
+    await updateDoc(prodRef, {
+      active: false,
+      isArchived: true,
+      archivedAt: now,
+      archivedBy: actor.uid,
+      updatedAt: now,
+    });
+
+    return { archived: true, hasHistoricalReferences };
   },
 
   // =========================================================================

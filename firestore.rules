@@ -154,9 +154,30 @@ service cloud.firestore {
     }
 
     // 8. Inventory & Stock Operations
+    match /locations/{locationId} {
+      allow read: if isAuthenticated() && isTenantResource(resource);
+      allow create, update: if isAuthenticated() && incomingMatchesTenant() && (
+        hasPermission('INVENTORY_ADJUST') ||
+        hasPermission('SETTINGS_MANAGE')
+      );
+      allow delete: if false;
+    }
+
+    match /categories/{categoryId} {
+      allow read: if isAuthenticated() && isTenantResource(resource);
+      allow create, update: if isAuthenticated() && incomingMatchesTenant() && (
+        hasPermission('INVENTORY_CREATE') ||
+        hasPermission('SETTINGS_MANAGE')
+      );
+      allow delete: if false;
+    }
+
     match /products/{productId} {
       allow read: if isAuthenticated() && isTenantResource(resource);
-      allow create: if isAuthenticated() && incomingMatchesTenant();
+      allow create: if isAuthenticated() && incomingMatchesTenant() && (
+        hasPermission('INVENTORY_CREATE') ||
+        hasPermission('INVENTORY_ADJUST')
+      );
       allow update: if isAuthenticated() && isTenantResource(resource) && incomingMatchesTenant();
       allow delete: if false;
     }

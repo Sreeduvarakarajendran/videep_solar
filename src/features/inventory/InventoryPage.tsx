@@ -14,9 +14,10 @@ import {
   CheckCircle2, 
   PackageCheck, 
   PackageX, 
-  DollarSign, 
+  IndianRupee, 
   Layers, 
-  Edit
+  Edit,
+  Trash2
 } from 'lucide-react';
 import { 
   Product, 
@@ -40,9 +41,10 @@ import { Button } from '@/components/ui/Button';
 type ActiveTab = 'products' | 'locations' | 'movements' | 'transfers';
 
 export const InventoryPage: React.FC = () => {
-  const { profile } = useAuthStore();
+  const { user, profile } = useAuthStore();
   const orgId = profile?.organizationId || 'org_videep_default';
-  const canManageInventory = profile?.role === 'ADMIN' || profile?.role === 'INVENTORY' || profile?.role === 'MANAGER';
+  const isAdmin = profile?.role === 'ADMIN';
+  const canManageInventory = isAdmin || profile?.role === 'INVENTORY' || profile?.role === 'MANAGER';
   const isSalesUser = profile?.role === 'SALES';
 
   // State
@@ -392,7 +394,7 @@ export const InventoryPage: React.FC = () => {
         <div className="p-3.5 rounded-xl border border-slate-200/90 bg-white shadow-2xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
             Stock Value
-            <DollarSign className="h-3.5 w-3.5 text-emerald-500" />
+            <IndianRupee className="h-3.5 w-3.5 text-emerald-500" />
           </span>
           <p className="text-base font-black text-slate-900 mt-1.5 truncate">
             <CountingNumber number={stats?.totalStockValue ?? 0} prefix="₹" decimalPlaces={2} currency inView />
@@ -609,31 +611,31 @@ export const InventoryPage: React.FC = () => {
                             <div>Min: {p.minStock} {p.unit}</div>
                             <div>Reorder: {p.reorderLevel} {p.unit}</div>
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-4 align-middle whitespace-nowrap">
                             {isOut ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                              <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                                 OUT OF STOCK
                               </span>
                             ) : isLow ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
+                              <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
                                 LOW STOCK
                               </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                 OPTIMAL
                               </span>
                             )}
                           </td>
-                          <td className="py-3 px-4 text-right">
+                          <td className="py-3 px-4 text-right align-middle whitespace-nowrap">
                             {canManageInventory ? (
-                              <div className="flex items-center justify-end gap-1.5">
+                              <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                                 <button
                                   onClick={() => {
                                     setSelectedProductId(p.id);
                                     setIsInwardModalOpen(true);
                                   }}
                                   title="Inward Stock (GRN)"
-                                  className="p-1.5 rounded bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500 hover:text-white transition-colors cursor-pointer"
+                                  className="p-1.5 rounded bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500 hover:text-white transition-colors cursor-pointer"
                                 >
                                   <ArrowDownToLine className="h-3.5 w-3.5" />
                                 </button>
@@ -643,7 +645,7 @@ export const InventoryPage: React.FC = () => {
                                     setIsTransferModalOpen(true);
                                   }}
                                   title="Transfer Stock"
-                                  className="p-1.5 rounded bg-blue-500/10 text-blue-400 hover:bg-blue-500 hover:text-white transition-colors cursor-pointer"
+                                  className="p-1.5 rounded bg-blue-500/10 text-blue-600 hover:bg-blue-500 hover:text-white transition-colors cursor-pointer"
                                 >
                                   <ArrowRightLeft className="h-3.5 w-3.5" />
                                 </button>
@@ -657,6 +659,29 @@ export const InventoryPage: React.FC = () => {
                                 >
                                   <Edit className="h-3.5 w-3.5" />
                                 </button>
+                                {isAdmin && (
+                                  <button
+                                    onClick={async () => {
+                                      if (!window.confirm(`Archive/Delete product "${p.name}" (${p.sku})? Historical sales orders, invoices, and stock movements will remain intact.`)) {
+                                        return;
+                                      }
+                                      try {
+                                        await inventoryService.archiveProduct(orgId, p.id, {
+                                          uid: user?.uid || 'admin',
+                                          name: profile?.name || 'Admin',
+                                        });
+                                        showNotification(`Product "${p.name}" archived safely (historical records preserved).`, 'success');
+                                        await loadInventoryData(true);
+                                      } catch (err: any) {
+                                        showNotification(err?.message || 'Failed to archive product.', 'warning');
+                                      }
+                                    }}
+                                    title="Delete / Archive Product (Admin Only)"
+                                    className="p-1.5 rounded bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
                               </div>
                             ) : (
                               <span className="text-[11px] text-slate-400 font-sans">Read-Only</span>
