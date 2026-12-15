@@ -289,10 +289,16 @@ function classifyNetworkStatus(err?: any): UpdateDiagnostics['networkStatus'] {
   return 'online';
 }
 
-// Auto-updater setup for Windows production desktop builds
+// Auto-updater setup for Windows production desktop builds (skipped in dev and Microsoft Store MSIX)
 async function setupAutoUpdater() {
   if (isDev) {
     console.log('[AutoUpdater]: Skipping auto-update in development mode.');
+    return;
+  }
+  if (process.windowsStore) {
+    console.log('[AutoUpdater]: Microsoft Store MSIX container detected; updates are Store-managed.');
+    updateDiagnostics.uiStatus = 'You are up to date';
+    updateDiagnostics.updateProviderUrl = 'Microsoft Store (Store-managed)';
     return;
   }
   try {
@@ -451,6 +457,13 @@ ipcMain.handle('app:get-update-diagnostics', async () => ({
 ipcMain.handle('app:get-latest-update-status', async () => latestUpdaterPayload);
 
 ipcMain.handle('app:check-for-updates', async () => {
+  if (process.windowsStore) {
+    return {
+      storeManaged: true,
+      updateInfo: { version: app.getVersion() },
+      diagnostics: { ...updateDiagnostics, updateProviderUrl: 'Microsoft Store (Store-managed)' },
+    };
+  }
   if (!net.isOnline()) {
     updateDiagnostics.lastCheckTimestamp = new Date().toISOString();
     updateDiagnostics.lastCheckResult = 'error';

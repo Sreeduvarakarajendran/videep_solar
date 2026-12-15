@@ -1,0 +1,37 @@
+{
+  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "com.videepsolar.desktop",
+  "productName": "VIDEEP SOLAR",
+  "copyright": "Copyright © 2024 VIDEEP SOLAR",
+  "directories": {
+    "output": "release-msix",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist",
+    "dist-electron"
+  ],
+  "win": {
+    "executableName": "Videep Solar",
+    "target": [
+      {
+        "target": "appx",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "icon": "build/icon.ico"
+  },
+  "appx": {
+    "applicationId": "VideepSolar.CRM",
+    "identityName": "VideepSolar.VideepSolarCRM",
+    "publisher": "CN=00000000-0000-0000-0000-000000000000",
+    "publisherDisplayName": "VIDEEP SOLAR",
+    "displayName": "VIDEEP SOLAR",
+    "backgroundColor": "#0f172a",
+    "languages": [
+      "en-US"
+    ]
+  }
+}

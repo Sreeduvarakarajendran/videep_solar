@@ -1,0 +1,67 @@
+name: Microsoft Store MSIX Feasibility Test Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-msix-feasibility:
+    name: Build Unsigned Store MSIX/AppX Test Artifact
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build:renderer
+
+      - name: Build Isolated Store AppX/MSIX Test Package
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npx electron-builder --win appx --config electron-builder.msix.json --publish never
+
+      - name: Inspect Generated Package, Manifest & Checksum
+        shell: pwsh
+        run: |
+          $pkg = Get-ChildItem -Path release-msix -Filter "*.appx" -Recurse | Select-Object -First 1
+          if (-not $pkg) {
+            $pkg = Get-ChildItem -Path release-msix -Filter "*.msix" -Recurse | Select-Object -First 1
+          }
+          if (-not $pkg) {
+            Write-Error "No .appx or .msix package generated in release-msix/"
+            exit 1
+          }
+          $hash = (Get-FileHash $pkg.FullName -Algorithm SHA256).Hash
+          $sig = Get-AuthenticodeSignature $pkg.FullName
+          Write-Host "PACKAGE_NAME=$($pkg.Name)"
+          Write-Host "PACKAGE_SIZE_BYTES=$($pkg.Length)"
+          Write-Host "PACKAGE_SHA256=$hash"
+          Write-Host "AUTHENTICODE_STATUS=$($sig.Status)"
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($pkg.FullName)
+          $manifestEntry = $zip.Entries | Where-Object { $_.FullName -eq 'AppxManifest.xml' } | Select-Object -First 1
+          if (-not $manifestEntry) {
+            Write-Error "AppxManifest.xml missing from package!"
+            exit 1
+          }
+          $reader = New-Object System.IO.StreamReader($manifestEntry.Open())
+          $manifestXml = $reader.ReadToEnd()
+          $reader.Close()
+          Write-Host "=== AppxManifest.xml ==="
+          Write-Host $manifestXml
+          Write-Host "=== Assets in Package ==="
+          $zip.Entries | Where-Object { $_.FullName -like 'assets/*' } | ForEach-Object { Write-Host $_.FullName }
+          $zip.Dispose()
+
+      - name: Upload Feasibility Test Artifact (Not Published)
+        uses: actions/upload-artifact@v4
+        with:
+          name: videep-solar-msix-feasibility-test
+          path: release-msix/*.appx
+          retention-days: 7
