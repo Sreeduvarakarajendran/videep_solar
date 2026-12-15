@@ -45,6 +45,15 @@ service cloud.firestore {
       );
       allow create: if isAuthenticated(); // Permitted for initial tenant onboarding
       allow delete: if false; // Immutable organization tenant records
+
+      match /deviceUpdates/{deviceId} {
+        allow read: if isAuthenticated() && getUserOrgId() == orgId && hasPermission('SETTINGS_MANAGE');
+        allow create, update: if isAuthenticated()
+          && getUserOrgId() == orgId
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.deviceId == deviceId;
+        allow delete: if false;
+      }
     }
 
     // 2. Users Collection (User Profiles)

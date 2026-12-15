@@ -1,12 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Download, RefreshCw, AlertCircle, CheckCircle2, X, RotateCw } from 'lucide-react';
+import { Download, RefreshCw, AlertCircle, CheckCircle2, X, RotateCw, ShieldAlert } from 'lucide-react';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { releaseService, PlatformReleaseMetadata } from '@/services/releaseService';
 
 interface UpdateDiagnostics {
+  deviceId?: string;
   installedVersion?: string;
   availableVersion?: string | null;
+  updateSizeBytes?: number | null;
   osVersion?: string;
   architecture?: string;
   lastCheckTimestamp?: string | null;
+  downloadProgress?: number;
   downloadStatus?: string;
   installStatus?: string;
   uiStatus?: string;
@@ -18,41 +23,99 @@ interface UpdateDiagnostics {
 interface UpdateStatusPayload {
   status: 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'web-available';
   version?: string;
+  sizeBytes?: number | null;
   percent?: number;
   message?: string;
   releaseNotes?: string;
   diagnostics?: UpdateDiagnostics;
 }
 
+function formatBytes(bytes?: number | null): string | null {
+  if (!bytes || bytes <= 0) return null;
+  const mb = bytes / (1024 * 1024);
+  return `${mb.toFixed(1)} MB`;
+}
+
 export const UpdateNotificationBanner: React.FC = () => {
+  const { profile, organization } = useAuthStore();
   const [updateState, setUpdateState] = useState<UpdateStatusPayload | null>(null);
+  const [laterVersion, setLaterVersion] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [confirmUnsaved, setConfirmUnsaved] = useState(false);
+  const [policy, setPolicy] = useState<PlatformReleaseMetadata | null>(null);
+  const [startingDownload, setStartingDownload] = useState(false);
+
+  const installed = releaseService.getInstalledVersionInfo();
+  const orgId = organization?.id || profile?.organizationId || '';
+  const userId = profile?.id || '';
+
+  useEffect(() => {
+    if (!orgId) return;
+    releaseService.getReleaseMetadata(orgId).then(setPolicy).catch(() => {});
+  }, [orgId]);
 
   useEffect(() => {
     const api = window.electronAPI;
     if (api?.onUpdateStatus) {
       const unsubscribe = api.onUpdateStatus((data: UpdateStatusPayload) => {
+        if (orgId && userId) {
+          const d = data.diagnostics;
+          void releaseService.reportDeviceUpdateStatus(orgId, userId, {
+            deviceId: d?.deviceId || releaseService.getOrCreateWebDeviceId(),
+            platform: 'Windows Desktop',
+            installedVersion: d?.installedVersion || installed.version,
+            availableVersion: data.version ?? d?.availableVersion ?? null,
+            status: d?.uiStatus || data.status,
+            downloadProgress: data.percent ?? d?.downloadProgress ?? 0,
+            lastCheckedAt: d?.lastCheckTimestamp || new Date().toISOString(),
+            errorCode: d?.errorCode ?? null,
+            errorMessage: d?.errorMessage ?? data.message ?? null,
+            networkStatus: d?.networkStatus || (navigator.onLine ? 'online' : 'offline'),
+          });
+        }
+
         if (data.status === 'not-available' || data.status === 'checking') {
           return;
         }
         setDismissed(false);
+        setStartingDownload(false);
         setUpdateState(data);
       });
 
+      const handleOnline = () => {
+        void api.checkForUpdates?.();
+      };
+      window.addEventListener('online', handleOnline);
+
       return () => {
         if (typeof unsubscribe === 'function') unsubscribe();
+        window.removeEventListener('online', handleOnline);
       };
     }
 
-    // Web mode: check /version.json periodically so open browser tabs detect new Firebase Hosting deployments
+    // Web mode: check /version.json periodically & on reconnect
     const currentBuildId = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '';
     const checkWebVersion = async () => {
       try {
         const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
-        if (data?.buildId && currentBuildId && data.buildId !== currentBuildId) {
+        const isUpdate = Boolean(data?.buildId && currentBuildId && data.buildId !== currentBuildId);
+        if (orgId && userId) {
+          void releaseService.reportDeviceUpdateStatus(orgId, userId, {
+            deviceId: releaseService.getOrCreateWebDeviceId(),
+            platform: 'Web Portal',
+            installedVersion: installed.version,
+            availableVersion: data?.version || installed.version,
+            status: isUpdate ? 'Update available' : 'You are up to date',
+            downloadProgress: 0,
+            lastCheckedAt: new Date().toISOString(),
+            errorCode: null,
+            errorMessage: null,
+            networkStatus: 'online',
+          });
+        }
+        if (isUpdate) {
           setDismissed(false);
           setUpdateState({
             status: 'web-available',
@@ -66,15 +129,45 @@ export const UpdateNotificationBanner: React.FC = () => {
 
     const initialTimer = setTimeout(checkWebVersion, 10000);
     const interval = setInterval(checkWebVersion, 30 * 60 * 1000);
+    window.addEventListener('online', checkWebVersion);
     return () => {
       clearTimeout(initialTimer);
       clearInterval(interval);
+      window.removeEventListener('online', checkWebVersion);
     };
-  }, []);
+  }, [orgId, userId, installed.version]);
 
-  if (!updateState || dismissed) {
+  const isMandatory = Boolean(policy?.mandatory);
+  const currentTargetVersion = updateState?.version || updateState?.diagnostics?.availableVersion || null;
+
+  if (
+    !updateState ||
+    dismissed ||
+    (!isMandatory && laterVersion && currentTargetVersion && laterVersion === currentTargetVersion && updateState.status === 'available')
+  ) {
     return null;
   }
+
+  const handleUpdateNow = async () => {
+    setStartingDownload(true);
+    const res = await window.electronAPI?.downloadUpdate?.();
+    if (res?.error) {
+      setStartingDownload(false);
+      setUpdateState({
+        status: 'error',
+        message: res.error,
+        diagnostics: res.diagnostics,
+      });
+    }
+  };
+
+  const handleLater = () => {
+    if (isMandatory) return;
+    if (currentTargetVersion) {
+      setLaterVersion(currentTargetVersion);
+    }
+    setDismissed(true);
+  };
 
   const handleRestartOrRefresh = async () => {
     const openDialog = document.querySelector('[role="dialog"], .fixed.inset-0.z-50');
@@ -104,10 +197,13 @@ export const UpdateNotificationBanner: React.FC = () => {
     });
   };
 
+  const sizeLabel = formatBytes(updateState.sizeBytes ?? updateState.diagnostics?.updateSizeBytes);
+  const displayNotes = updateState.releaseNotes || policy?.releaseNotes;
+
   return (
     <div className="fixed bottom-4 right-4 z-[100] max-w-sm w-full bg-white border border-slate-200 rounded-xl shadow-2xl p-4 text-xs animate-in fade-in slide-in-from-bottom-4 duration-200 print:hidden">
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-2.5">
+        <div className="flex items-start gap-2.5 flex-1">
           {updateState.status === 'available' || updateState.status === 'downloading' ? (
             <Download className="h-4 w-4 text-amber-500 shrink-0 mt-0.5 animate-bounce" />
           ) : updateState.status === 'downloaded' || updateState.status === 'web-available' ? (
@@ -116,50 +212,77 @@ export const UpdateNotificationBanner: React.FC = () => {
             <AlertCircle className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
           )}
 
-          <div className="space-y-1">
+          <div className="space-y-1.5 flex-1">
             {updateState.status === 'available' && (
               <>
-                <p className="font-bold text-slate-900">
-                  Update v{updateState.version || 'New'} Available
-                </p>
-                <p className="text-slate-500">
-                  {updateState.releaseNotes || 'Downloading update in the background...'}
-                </p>
+                <p className="font-bold text-slate-900 tracking-wide">NEW UPDATE AVAILABLE</p>
+                <div className="text-slate-600 space-y-0.5">
+                  <div>
+                    Current: <span className="font-semibold">v{updateState.diagnostics?.installedVersion || installed.version}</span>
+                    {' → '}
+                    New: <span className="font-bold text-emerald-700">v{updateState.version || 'Latest'}</span>
+                    {sizeLabel ? <span className="text-slate-400"> ({sizeLabel})</span> : null}
+                  </div>
+                  {displayNotes && <p className="text-slate-500">{displayNotes}</p>}
+                  {isMandatory && (
+                    <p className="text-amber-700 font-medium flex items-center gap-1 pt-0.5">
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                      <span>{policy?.mandatoryReason || 'Mandatory security/reliability update required.'}</span>
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    onClick={handleUpdateNow}
+                    disabled={startingDownload}
+                    className="px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Download className="h-3.5 w-3.5 text-solar-400" />
+                    <span>{startingDownload ? 'Starting...' : 'UPDATE NOW'}</span>
+                  </button>
+                  {!isMandatory && (
+                    <button
+                      onClick={handleLater}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium cursor-pointer"
+                    >
+                      LATER
+                    </button>
+                  )}
+                </div>
               </>
             )}
 
             {updateState.status === 'downloading' && (
               <>
                 <p className="font-bold text-slate-900">
-                  Downloading Update ({updateState.percent ?? 0}%)
+                  Downloading update ({updateState.percent ?? 0}%)
                 </p>
-                <div className="w-56 h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1">
+                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1">
                   <div
                     className="h-full bg-amber-500 transition-all duration-300"
                     style={{ width: `${Math.min(100, Math.max(0, updateState.percent ?? 0))}%` }}
                   />
                 </div>
+                <p className="text-[11px] text-slate-500">Your data and settings remain untouched.</p>
               </>
             )}
 
             {(updateState.status === 'downloaded' || updateState.status === 'web-available') && (
               <>
-                <p className="font-bold text-slate-900">
+                <p className="font-bold text-emerald-700">
                   {updateState.status === 'web-available'
-                    ? `New Web Version ${updateState.version ? `v${updateState.version} ` : ''}Available`
-                    : `Update v${updateState.version || ''} Ready to Install`}
+                    ? `NEW WEB UPDATE AVAILABLE ${updateState.version ? `(v${updateState.version})` : ''}`
+                    : `READY TO INSTALL (v${updateState.version || ''})`}
                 </p>
-                {updateState.releaseNotes && (
-                  <p className="text-slate-600 font-medium">{updateState.releaseNotes}</p>
-                )}
+                {displayNotes && <p className="text-slate-600 font-medium">{displayNotes}</p>}
                 <p className="text-slate-500">
                   {confirmUnsaved
                     ? 'A form or dialog appears open. Save any unsaved work before restarting.'
                     : updateState.status === 'web-available'
                     ? 'Your session and Firebase data are preserved. Refresh to load the latest version.'
-                    : 'Your local settings and data are preserved. Restart to apply.'}
+                    : 'Package verified. Restart safely to apply without uninstalling.'}
                 </p>
-                <div className="flex items-center gap-2 pt-1.5">
+                <div className="flex items-center gap-2 pt-1">
                   <button
                     onClick={handleRestartOrRefresh}
                     className="px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
@@ -170,15 +293,17 @@ export const UpdateNotificationBanner: React.FC = () => {
                         ? 'Confirm Restart'
                         : updateState.status === 'web-available'
                         ? 'Refresh Now'
-                        : 'Restart & Install'}
+                        : 'RESTART & INSTALL'}
                     </span>
                   </button>
-                  <button
-                    onClick={() => setDismissed(true)}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium cursor-pointer"
-                  >
-                    Later
-                  </button>
+                  {!isMandatory && (
+                    <button
+                      onClick={handleLater}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium cursor-pointer"
+                    >
+                      LATER
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -194,7 +319,7 @@ export const UpdateNotificationBanner: React.FC = () => {
                 {updateState.diagnostics && (
                   <div className="mt-1 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-0.5">
                     <div>
-                      Installed: <span className="font-semibold">v{updateState.diagnostics.installedVersion || '—'}</span>
+                      Installed: <span className="font-semibold">v{updateState.diagnostics.installedVersion || installed.version}</span>
                       {updateState.diagnostics.availableVersion ? ` → Target: v${updateState.diagnostics.availableVersion}` : ''}
                     </div>
                     <div>
@@ -206,7 +331,7 @@ export const UpdateNotificationBanner: React.FC = () => {
                     </div>
                   </div>
                 )}
-                <div className="flex items-center gap-2 pt-1.5">
+                <div className="flex items-center gap-2 pt-1">
                   <button
                     onClick={handleRetry}
                     className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
@@ -220,13 +345,15 @@ export const UpdateNotificationBanner: React.FC = () => {
           </div>
         </div>
 
-        <button
-          onClick={() => setDismissed(true)}
-          className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
-          aria-label="Dismiss update notification"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        {!isMandatory && (
+          <button
+            onClick={handleLater}
+            className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+            aria-label="Dismiss update notification"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
     </div>
   );

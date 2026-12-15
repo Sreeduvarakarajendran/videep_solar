@@ -1,4 +1,6 @@
 import { app, BrowserWindow, ipcMain, dialog, net } from 'electron';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -175,35 +177,60 @@ ipcMain.handle('dialog:show-save-pdf', async (_event: any, defaultFilename: stri
 });
 
 interface UpdateDiagnostics {
+  deviceId: string;
   installedVersion: string;
   availableVersion: string | null;
+  updateSizeBytes: number | null;
   osVersion: string;
   architecture: string;
   lastCheckTimestamp: string | null;
+  downloadProgress: number;
   downloadStatus: 'idle' | 'downloading' | 'downloaded' | 'failed';
-  installStatus: 'idle' | 'ready' | 'failed';
+  installStatus: 'idle' | 'ready' | 'installing' | 'succeeded' | 'failed';
   uiStatus:
     | 'Checking for updates'
-    | 'Up to date'
+    | 'You are up to date'
     | 'Update available'
-    | 'Downloading'
+    | 'Downloading update'
+    | 'Download complete'
     | 'Ready to install'
-    | 'Installation failed'
+    | 'Installing update'
+    | 'Update successful'
+    | 'Update failed'
     | 'Retry required';
   errorCode: string | null;
   errorMessage: string | null;
   networkStatus: 'online' | 'offline' | 'github-unreachable';
 }
 
+function getOrCreateDeviceId(): string {
+  try {
+    const filePath = path.join(app.getPath('userData'), 'videep-device-id.txt');
+    if (fs.existsSync(filePath)) {
+      const existing = fs.readFileSync(filePath, 'utf8').trim();
+      if (existing) return existing;
+    }
+    const generated = `win-${crypto.randomUUID()}`;
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, generated, 'utf8');
+    return generated;
+  } catch {
+    return `win-${crypto.randomUUID()}`;
+  }
+}
+
 const updateDiagnostics: UpdateDiagnostics = {
+  deviceId: getOrCreateDeviceId(),
   installedVersion: app.getVersion(),
   availableVersion: null,
+  updateSizeBytes: null,
   osVersion: `${process.platform} ${os.release()}`,
   architecture: process.arch,
   lastCheckTimestamp: null,
+  downloadProgress: 0,
   downloadStatus: 'idle',
   installStatus: 'idle',
-  uiStatus: 'Up to date',
+  uiStatus: 'You are up to date',
   errorCode: null,
   errorMessage: null,
   networkStatus: 'online',
@@ -237,7 +264,7 @@ async function setupAutoUpdater() {
   }
   try {
     const { autoUpdater } = await import('electron-updater');
-    autoUpdater.autoDownload = true;
+    autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.allowDowngrade = false;
 
@@ -255,14 +282,20 @@ async function setupAutoUpdater() {
     });
 
     autoUpdater.on('update-available', (info: any) => {
+      const sizeBytes = Array.isArray(info?.files) && typeof info.files[0]?.size === 'number'
+        ? info.files[0].size
+        : null;
       updateDiagnostics.availableVersion = info?.version ?? null;
+      updateDiagnostics.updateSizeBytes = sizeBytes;
       updateDiagnostics.uiStatus = 'Update available';
-      updateDiagnostics.downloadStatus = 'downloading';
+      updateDiagnostics.downloadStatus = 'idle';
+      updateDiagnostics.downloadProgress = 0;
       updateDiagnostics.errorCode = null;
       updateDiagnostics.errorMessage = null;
       mainWindow?.webContents.send('updater:status', {
         status: 'available',
         version: info?.version,
+        sizeBytes,
         releaseDate: info?.releaseDate,
         releaseNotes: formatReleaseNotes(info?.releaseNotes),
         diagnostics: { ...updateDiagnostics },
@@ -271,8 +304,9 @@ async function setupAutoUpdater() {
 
     autoUpdater.on('update-not-available', (info: any) => {
       updateDiagnostics.availableVersion = info?.version ?? app.getVersion();
-      updateDiagnostics.uiStatus = 'Up to date';
+      updateDiagnostics.uiStatus = 'You are up to date';
       updateDiagnostics.downloadStatus = 'idle';
+      updateDiagnostics.downloadProgress = 0;
       updateDiagnostics.errorCode = null;
       updateDiagnostics.errorMessage = null;
       mainWindow?.webContents.send('updater:status', {
@@ -283,11 +317,13 @@ async function setupAutoUpdater() {
     });
 
     autoUpdater.on('download-progress', (progress: any) => {
-      updateDiagnostics.uiStatus = 'Downloading';
+      const pct = Math.floor(progress?.percent || 0);
+      updateDiagnostics.uiStatus = 'Downloading update';
       updateDiagnostics.downloadStatus = 'downloading';
+      updateDiagnostics.downloadProgress = pct;
       mainWindow?.webContents.send('updater:status', {
         status: 'downloading',
-        percent: Math.floor(progress?.percent || 0),
+        percent: pct,
         bytesPerSecond: progress?.bytesPerSecond,
         transferred: progress?.transferred,
         total: progress?.total,
@@ -298,6 +334,7 @@ async function setupAutoUpdater() {
     autoUpdater.on('update-downloaded', (info: any) => {
       updateDiagnostics.availableVersion = info?.version ?? updateDiagnostics.availableVersion;
       updateDiagnostics.downloadStatus = 'downloaded';
+      updateDiagnostics.downloadProgress = 100;
       updateDiagnostics.installStatus = 'ready';
       updateDiagnostics.uiStatus = 'Ready to install';
       updateDiagnostics.errorCode = null;
@@ -316,8 +353,10 @@ async function setupAutoUpdater() {
       updateDiagnostics.networkStatus = classifyNetworkStatus(err);
       if (updateDiagnostics.downloadStatus === 'downloading') {
         updateDiagnostics.downloadStatus = 'failed';
+        updateDiagnostics.uiStatus = 'Update failed';
+      } else {
+        updateDiagnostics.uiStatus = 'Retry required';
       }
-      updateDiagnostics.uiStatus = 'Retry required';
       updateDiagnostics.errorCode = code;
       updateDiagnostics.errorMessage = message;
       console.warn('[AutoUpdater Warning]:', code, message);
@@ -341,7 +380,7 @@ async function setupAutoUpdater() {
       checkInFlight = true;
       lastCheckEpochMs = Date.now();
       try {
-        await autoUpdater.checkForUpdatesAndNotify();
+        await autoUpdater.checkForUpdates();
       } catch (err: any) {
         console.warn(`[AutoUpdater]: ${reason} check failed:`, err?.message);
       } finally {
@@ -401,15 +440,45 @@ ipcMain.handle('app:check-for-updates', async () => {
   }
 });
 
+ipcMain.handle('app:download-update', async () => {
+  if (!net.isOnline()) {
+    updateDiagnostics.networkStatus = 'offline';
+    updateDiagnostics.downloadStatus = 'failed';
+    updateDiagnostics.uiStatus = 'Retry required';
+    updateDiagnostics.errorCode = 'ERR_NETWORK_OFFLINE';
+    updateDiagnostics.errorMessage = 'Cannot download update while offline.';
+    return { error: updateDiagnostics.errorMessage, diagnostics: { ...updateDiagnostics } };
+  }
+  try {
+    updateDiagnostics.uiStatus = 'Downloading update';
+    updateDiagnostics.downloadStatus = 'downloading';
+    updateDiagnostics.errorCode = null;
+    updateDiagnostics.errorMessage = null;
+    const { autoUpdater } = await import('electron-updater');
+    await autoUpdater.downloadUpdate();
+    return { ok: true, diagnostics: { ...updateDiagnostics } };
+  } catch (err: any) {
+    const message = String(err?.message || 'Failed to download update').slice(0, 300);
+    updateDiagnostics.networkStatus = classifyNetworkStatus(err);
+    updateDiagnostics.downloadStatus = 'failed';
+    updateDiagnostics.uiStatus = 'Update failed';
+    updateDiagnostics.errorCode = String(err?.code || 'ERR_DOWNLOAD_FAILED');
+    updateDiagnostics.errorMessage = message;
+    return { error: message, diagnostics: { ...updateDiagnostics } };
+  }
+});
+
 ipcMain.handle('app:quit-and-install', async () => {
   try {
+    updateDiagnostics.installStatus = 'installing';
+    updateDiagnostics.uiStatus = 'Installing update';
     const { autoUpdater } = await import('electron-updater');
     autoUpdater.quitAndInstall(false, true);
     return { ok: true };
   } catch (err: any) {
     const message = String(err?.message || 'Failed to launch installer').slice(0, 300);
     updateDiagnostics.installStatus = 'failed';
-    updateDiagnostics.uiStatus = 'Installation failed';
+    updateDiagnostics.uiStatus = 'Update failed';
     updateDiagnostics.errorCode = String(err?.code || 'ERR_QUIT_AND_INSTALL');
     updateDiagnostics.errorMessage = message;
     mainWindow?.webContents.send('updater:status', {

@@ -2,17 +2,19 @@ import React, { useEffect, useState } from 'react';
 import { Settings, Building2, Sliders, RefreshCw, CheckCircle2, Monitor, Globe, Smartphone } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { authService } from '@/services/authService';
-import { releaseService, PlatformReleaseMetadata } from '@/services/releaseService';
+import { releaseService, PlatformReleaseMetadata, DeviceUpdateAggregateSummary } from '@/services/releaseService';
 import { Organization } from '@/types';
 
 export const SettingsPage: React.FC = () => {
-  const { profile, organization: storeOrg } = useAuthStore();
+  const { profile, organization: storeOrg, hasPermission } = useAuthStore();
   const orgId = storeOrg?.id || profile?.organizationId || 'org_videep_local_test';
   const [org, setOrg] = useState<Organization | null>(storeOrg);
   const [releaseMeta, setReleaseMeta] = useState<PlatformReleaseMetadata | null>(null);
+  const [deviceSummary, setDeviceSummary] = useState<DeviceUpdateAggregateSummary | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
   const installed = releaseService.getInstalledVersionInfo();
+  const canManageSettings = hasPermission('SETTINGS_MANAGE');
 
   useEffect(() => {
     const load = async () => {
@@ -23,12 +25,20 @@ export const SettingsPage: React.FC = () => {
         ]);
         if (data) setOrg(data);
         setReleaseMeta(rel);
+        if (canManageSettings) {
+          const summary = await releaseService.getOrgDeviceUpdateSummary(
+            orgId,
+            rel.windowsVersion,
+            rel.webVersion
+          );
+          setDeviceSummary(summary);
+        }
       } catch (err) {
         console.error('Failed to load organization settings:', err);
       }
     };
     load();
-  }, [orgId]);
+  }, [orgId, canManageSettings]);
 
   const handleManualUpdateCheck = async () => {
     setCheckingUpdate(true);
@@ -244,6 +254,40 @@ export const SettingsPage: React.FC = () => {
           <p className="mt-3 text-[11px] text-slate-500">
             <strong>Latest Release Notes:</strong> {releaseMeta.releaseNotes}
           </p>
+        )}
+
+        {canManageSettings && deviceSummary && (
+          <div className="mt-4 pt-4 border-t border-slate-100">
+            <h3 className="text-xs font-bold text-slate-800 mb-2.5">
+              Organization Device Update Visibility ({deviceSummary.totalDevices} reported devices)
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+              <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200/70">
+                <span className="text-[10px] text-emerald-700 font-semibold block">On Latest</span>
+                <span className="text-base font-bold text-emerald-900">{deviceSummary.onLatestVersion}</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200/70">
+                <span className="text-[10px] text-amber-700 font-semibold block">Update Available</span>
+                <span className="text-base font-bold text-amber-900">{deviceSummary.updateAvailable}</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-sky-50/70 border border-sky-200/70">
+                <span className="text-[10px] text-sky-700 font-semibold block">Downloading</span>
+                <span className="text-base font-bold text-sky-900">{deviceSummary.downloading}</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200/70">
+                <span className="text-[10px] text-indigo-700 font-semibold block">Updated / Ready</span>
+                <span className="text-base font-bold text-indigo-900">{deviceSummary.updatedSuccessfully}</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200/70">
+                <span className="text-[10px] text-rose-700 font-semibold block">Update Failures</span>
+                <span className="text-base font-bold text-rose-900">{deviceSummary.updateFailures}</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                <span className="text-[10px] text-slate-600 font-semibold block">Stale (&gt;24h)</span>
+                <span className="text-base font-bold text-slate-800">{deviceSummary.notReportingRecently}</span>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>
