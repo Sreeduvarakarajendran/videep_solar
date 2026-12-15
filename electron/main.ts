@@ -539,8 +539,35 @@ ipcMain.handle('app:quit-and-install', async () => {
   }
 });
 
+function migrateLegacyUserData() {
+  if (process.platform !== 'win32' || process.windowsStore || !app.isPackaged) {
+    return;
+  }
+  try {
+    const appDataDir = app.getPath('appData');
+    const legacyDir = path.join(appDataDir, 'Videep Solar Systems');
+    const currentDir = app.getPath('userData');
+    const marker = path.join(currentDir, '.migrated-from-v100');
+    if (!fs.existsSync(legacyDir) || fs.existsSync(marker)) {
+      return;
+    }
+    fs.mkdirSync(currentDir, { recursive: true });
+    for (const entry of ['videep-device-id.txt', 'Local Storage', 'IndexedDB', 'Preferences']) {
+      const src = path.join(legacyDir, entry);
+      const dest = path.join(currentDir, entry);
+      if (fs.existsSync(src) && !fs.existsSync(dest)) {
+        fs.cpSync(src, dest, { recursive: true, force: false });
+      }
+    }
+    fs.writeFileSync(marker, new Date().toISOString(), 'utf8');
+  } catch (err) {
+    console.warn('[UserDataMigration]: Non-fatal migration warning:', err);
+  }
+}
+
 // App Lifecycle
 app.whenReady().then(() => {
+  migrateLegacyUserData();
   createWindow();
   setupAutoUpdater();
 
