@@ -1,0 +1,60 @@
+name: Windows NSIS v1.0.5 Test Artifact
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-nsis-test-artifact:
+    name: Build Isolated v1.0.5 NSIS Test Installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - name: Build Electron Renderer & Main
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN || 'videep-solar.firebaseapp.com' }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID || 'videep-solar' }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET || 'videep-solar.firebasestorage.app' }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID || '882310689378' }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID || '1:882310689378:web:45b35bf9bc434d18bc173b' }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID || 'G-ESRRGZE0QX' }}
+        run: npm run build:renderer
+
+      - name: Package NSIS Test Installer (No Release)
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npx electron-builder --win nsis --x64 --publish never
+
+      - name: Verify Installer & Print SHA256
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path release -Filter "Videep-Solar-Setup-1.0.5.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) {
+            Write-Error "Videep-Solar-Setup-1.0.5.exe not found!"
+            exit 1
+          }
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          $sig = Get-AuthenticodeSignature $exe.FullName
+          Write-Host "INSTALLER_NAME=$($exe.Name)"
+          Write-Host "INSTALLER_SIZE_BYTES=$($exe.Length)"
+          Write-Host "INSTALLER_SHA256=$hash"
+          Write-Host "AUTHENTICODE_STATUS=$($sig.Status)"
+          Get-Content release/latest.yml
+
+      - name: Upload Test Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: videep-solar-v1.0.5-nsis-test
+          path: |
+            release/Videep-Solar-Setup-1.0.5.exe
+            release/latest.yml
+          retention-days: 7
