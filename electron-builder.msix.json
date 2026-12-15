@@ -24,7 +24,7 @@
     "icon": "build/icon.ico"
   },
   "appx": {
-    "applicationId": "VideepSolar.CRM",
+    "applicationId": "VideepSolarCRM",
     "identityName": "VideepSolar.VideepSolarCRM",
     "publisher": "CN=00000000-0000-0000-0000-000000000000",
     "publisherDisplayName": "VIDEEP SOLAR",
