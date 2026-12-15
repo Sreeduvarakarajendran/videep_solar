@@ -11,6 +11,7 @@ export const SettingsPage: React.FC = () => {
   const [org, setOrg] = useState<Organization | null>(storeOrg);
   const [releaseMeta, setReleaseMeta] = useState<PlatformReleaseMetadata | null>(null);
   const [deviceSummary, setDeviceSummary] = useState<DeviceUpdateAggregateSummary | null>(null);
+  const [liveDiag, setLiveDiag] = useState<any>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
   const installed = releaseService.getInstalledVersionInfo();
@@ -33,6 +34,10 @@ export const SettingsPage: React.FC = () => {
           );
           setDeviceSummary(summary);
         }
+        if (window.electronAPI?.getUpdateDiagnostics) {
+          const diag = await window.electronAPI.getUpdateDiagnostics();
+          setLiveDiag(diag);
+        }
       } catch (err) {
         console.error('Failed to load organization settings:', err);
       }
@@ -46,10 +51,16 @@ export const SettingsPage: React.FC = () => {
     try {
       if (window.electronAPI?.checkForUpdates) {
         const res = await window.electronAPI.checkForUpdates();
+        if (window.electronAPI?.getUpdateDiagnostics) {
+          const diag = await window.electronAPI.getUpdateDiagnostics();
+          setLiveDiag(diag);
+        } else if (res?.diagnostics) {
+          setLiveDiag(res.diagnostics);
+        }
         if (res?.error) {
           setUpdateCheckMsg(`Update check error: ${res.error}`);
         } else if (res?.updateInfo?.version && res.updateInfo.version !== installed.version) {
-          setUpdateCheckMsg(`Update v${res.updateInfo.version} detected! Downloading in background.`);
+          setUpdateCheckMsg(`Update v${res.updateInfo.version} detected! Notification banner is ready.`);
         } else {
           setUpdateCheckMsg(`You are on the latest desktop version (v${installed.version}).`);
         }
@@ -199,7 +210,7 @@ export const SettingsPage: React.FC = () => {
             className="px-3.5 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50 cursor-pointer self-start sm:self-auto"
           >
             <RefreshCw className={`h-3.5 w-3.5 text-solar-400 ${checkingUpdate ? 'animate-spin' : ''}`} />
-            <span>{checkingUpdate ? 'Checking...' : 'Check for Updates'}</span>
+            <span>{checkingUpdate ? 'Checking...' : 'CHECK FOR UPDATES NOW'}</span>
           </button>
         </div>
 
@@ -255,6 +266,29 @@ export const SettingsPage: React.FC = () => {
             <strong>Latest Release Notes:</strong> {releaseMeta.releaseNotes}
           </p>
         )}
+
+        <div className="mt-4 pt-4 border-t border-slate-100">
+          <h3 className="text-xs font-bold text-slate-800 mb-2">
+            Auto-Update Diagnostics (This Device)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px] bg-slate-50/80 border border-slate-200/80 rounded-lg p-3">
+            <div><span className="text-slate-500">Installed Version:</span> <strong className="text-slate-800">v{liveDiag?.installedVersion || installed.version}</strong></div>
+            <div><span className="text-slate-500">Target Version:</span> <strong className="text-slate-800">{liveDiag?.availableVersion ? `v${liveDiag.availableVersion}` : `v${releaseMeta?.windowsVersion || '—'}`}</strong></div>
+            <div><span className="text-slate-500">Check Result:</span> <strong className="text-slate-800">{liveDiag?.lastCheckResult || (window.electronAPI ? 'idle' : 'web-polling')}</strong></div>
+            <div><span className="text-slate-500">Last Check:</span> <strong className="text-slate-800">{liveDiag?.lastCheckTimestamp || 'Not yet run'}</strong></div>
+            <div><span className="text-slate-500">Update Event Emitted:</span> <strong className="text-slate-800">{String(Boolean(liveDiag?.updateAvailableEmitted))}</strong></div>
+            <div><span className="text-slate-500">Download Status:</span> <strong className="text-slate-800">{liveDiag?.downloadStatus || 'idle'}</strong></div>
+            <div><span className="text-slate-500">Network Status:</span> <strong className="text-slate-800">{liveDiag?.networkStatus || (navigator.onLine ? 'online' : 'offline')}</strong></div>
+            <div><span className="text-slate-500">IPC Event Status:</span> <strong className="text-slate-800">{liveDiag?.ipcEventStatus || (window.electronAPI ? 'not-sent' : 'n/a (web)')}</strong></div>
+            <div><span className="text-slate-500">Notification Visible:</span> <strong className="text-slate-800">{String(Boolean((window as any).__VIDEEP_UPDATE_BANNER_VISIBLE__))}</strong></div>
+            <div className="sm:col-span-2 lg:col-span-3 break-all"><span className="text-slate-500">Update Provider URL:</span> <span className="font-mono text-slate-700">{liveDiag?.updateProviderUrl || 'https://github.com/Sreeduvarakarajendran/videep_solar/releases/latest/download/latest.yml'}</span></div>
+            {liveDiag?.errorMessage && (
+              <div className="sm:col-span-2 lg:col-span-3 text-rose-700 font-medium">
+                Error ({liveDiag?.errorCode || 'ERR'}): {liveDiag.errorMessage}
+              </div>
+            )}
+          </div>
+        </div>
 
         {canManageSettings && deviceSummary && (
           <div className="mt-4 pt-4 border-t border-slate-100">

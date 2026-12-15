@@ -180,13 +180,17 @@ interface UpdateDiagnostics {
   deviceId: string;
   installedVersion: string;
   availableVersion: string | null;
+  updateProviderUrl: string;
   updateSizeBytes: number | null;
   osVersion: string;
   architecture: string;
   lastCheckTimestamp: string | null;
+  lastCheckResult: 'idle' | 'checking' | 'up-to-date' | 'update-available' | 'error';
+  updateAvailableEmitted: boolean;
   downloadProgress: number;
   downloadStatus: 'idle' | 'downloading' | 'downloaded' | 'failed';
   installStatus: 'idle' | 'ready' | 'installing' | 'succeeded' | 'failed';
+  ipcEventStatus: 'not-sent' | 'sent' | 'no-window';
   uiStatus:
     | 'Checking for updates'
     | 'You are up to date'
@@ -202,6 +206,9 @@ interface UpdateDiagnostics {
   errorMessage: string | null;
   networkStatus: 'online' | 'offline' | 'github-unreachable';
 }
+
+const UPDATE_PROVIDER_URL =
+  'https://github.com/Sreeduvarakarajendran/videep_solar/releases/latest/download/latest.yml';
 
 function getOrCreateDeviceId(): string {
   try {
@@ -223,13 +230,17 @@ const updateDiagnostics: UpdateDiagnostics = {
   deviceId: getOrCreateDeviceId(),
   installedVersion: app.getVersion(),
   availableVersion: null,
+  updateProviderUrl: UPDATE_PROVIDER_URL,
   updateSizeBytes: null,
   osVersion: `${process.platform} ${os.release()}`,
   architecture: process.arch,
   lastCheckTimestamp: null,
+  lastCheckResult: 'idle',
+  updateAvailableEmitted: false,
   downloadProgress: 0,
   downloadStatus: 'idle',
   installStatus: 'idle',
+  ipcEventStatus: 'not-sent',
   uiStatus: 'You are up to date',
   errorCode: null,
   errorMessage: null,
@@ -238,6 +249,28 @@ const updateDiagnostics: UpdateDiagnostics = {
 
 let lastCheckEpochMs = 0;
 let checkInFlight = false;
+let latestUpdaterPayload: any = null;
+
+async function getAutoUpdater() {
+  const mod: any = await import('electron-updater');
+  const updater = mod?.autoUpdater ?? mod?.default?.autoUpdater;
+  if (!updater) {
+    throw new Error('electron-updater autoUpdater export not found');
+  }
+  return updater;
+}
+
+function emitUpdaterStatus(payload: Record<string, any>) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    updateDiagnostics.ipcEventStatus = 'sent';
+    const enriched = { ...payload, diagnostics: { ...updateDiagnostics } };
+    latestUpdaterPayload = enriched;
+    mainWindow.webContents.send('updater:status', enriched);
+  } else {
+    updateDiagnostics.ipcEventStatus = 'no-window';
+    latestUpdaterPayload = { ...payload, diagnostics: { ...updateDiagnostics } };
+  }
+}
 
 function classifyNetworkStatus(err?: any): UpdateDiagnostics['networkStatus'] {
   if (!net.isOnline()) return 'offline';
@@ -263,7 +296,7 @@ async function setupAutoUpdater() {
     return;
   }
   try {
-    const { autoUpdater } = await import('electron-updater');
+    const autoUpdater = await getAutoUpdater();
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.allowDowngrade = false;
@@ -271,14 +304,12 @@ async function setupAutoUpdater() {
     autoUpdater.on('checking-for-update', () => {
       updateDiagnostics.installedVersion = app.getVersion();
       updateDiagnostics.lastCheckTimestamp = new Date().toISOString();
+      updateDiagnostics.lastCheckResult = 'checking';
       updateDiagnostics.uiStatus = 'Checking for updates';
       updateDiagnostics.errorCode = null;
       updateDiagnostics.errorMessage = null;
       updateDiagnostics.networkStatus = net.isOnline() ? 'online' : 'offline';
-      mainWindow?.webContents.send('updater:status', {
-        status: 'checking',
-        diagnostics: { ...updateDiagnostics },
-      });
+      emitUpdaterStatus({ status: 'checking' });
     });
 
     autoUpdater.on('update-available', (info: any) => {
@@ -286,33 +317,34 @@ async function setupAutoUpdater() {
         ? info.files[0].size
         : null;
       updateDiagnostics.availableVersion = info?.version ?? null;
+      updateDiagnostics.lastCheckResult = 'update-available';
+      updateDiagnostics.updateAvailableEmitted = true;
       updateDiagnostics.updateSizeBytes = sizeBytes;
       updateDiagnostics.uiStatus = 'Update available';
       updateDiagnostics.downloadStatus = 'idle';
       updateDiagnostics.downloadProgress = 0;
       updateDiagnostics.errorCode = null;
       updateDiagnostics.errorMessage = null;
-      mainWindow?.webContents.send('updater:status', {
+      emitUpdaterStatus({
         status: 'available',
         version: info?.version,
         sizeBytes,
         releaseDate: info?.releaseDate,
         releaseNotes: formatReleaseNotes(info?.releaseNotes),
-        diagnostics: { ...updateDiagnostics },
       });
     });
 
     autoUpdater.on('update-not-available', (info: any) => {
       updateDiagnostics.availableVersion = info?.version ?? app.getVersion();
+      updateDiagnostics.lastCheckResult = 'up-to-date';
       updateDiagnostics.uiStatus = 'You are up to date';
       updateDiagnostics.downloadStatus = 'idle';
       updateDiagnostics.downloadProgress = 0;
       updateDiagnostics.errorCode = null;
       updateDiagnostics.errorMessage = null;
-      mainWindow?.webContents.send('updater:status', {
+      emitUpdaterStatus({
         status: 'not-available',
         version: info?.version,
-        diagnostics: { ...updateDiagnostics },
       });
     });
 
@@ -321,13 +353,12 @@ async function setupAutoUpdater() {
       updateDiagnostics.uiStatus = 'Downloading update';
       updateDiagnostics.downloadStatus = 'downloading';
       updateDiagnostics.downloadProgress = pct;
-      mainWindow?.webContents.send('updater:status', {
+      emitUpdaterStatus({
         status: 'downloading',
         percent: pct,
         bytesPerSecond: progress?.bytesPerSecond,
         transferred: progress?.transferred,
         total: progress?.total,
-        diagnostics: { ...updateDiagnostics },
       });
     });
 
@@ -339,17 +370,17 @@ async function setupAutoUpdater() {
       updateDiagnostics.uiStatus = 'Ready to install';
       updateDiagnostics.errorCode = null;
       updateDiagnostics.errorMessage = null;
-      mainWindow?.webContents.send('updater:status', {
+      emitUpdaterStatus({
         status: 'downloaded',
         version: info?.version,
         releaseNotes: formatReleaseNotes(info?.releaseNotes),
-        diagnostics: { ...updateDiagnostics },
       });
     });
 
     autoUpdater.on('error', (err: any) => {
       const code = String(err?.code || 'ERR_UPDATE_CHECK');
       const message = String(err?.message || 'Update check failed').slice(0, 300);
+      updateDiagnostics.lastCheckResult = 'error';
       updateDiagnostics.networkStatus = classifyNetworkStatus(err);
       if (updateDiagnostics.downloadStatus === 'downloading') {
         updateDiagnostics.downloadStatus = 'failed';
@@ -360,10 +391,9 @@ async function setupAutoUpdater() {
       updateDiagnostics.errorCode = code;
       updateDiagnostics.errorMessage = message;
       console.warn('[AutoUpdater Warning]:', code, message);
-      mainWindow?.webContents.send('updater:status', {
+      emitUpdaterStatus({
         status: 'error',
         message,
-        diagnostics: { ...updateDiagnostics },
       });
     });
 
@@ -418,9 +448,12 @@ ipcMain.handle('app:get-update-diagnostics', async () => ({
   networkStatus: net.isOnline() ? updateDiagnostics.networkStatus : 'offline',
 }));
 
+ipcMain.handle('app:get-latest-update-status', async () => latestUpdaterPayload);
+
 ipcMain.handle('app:check-for-updates', async () => {
   if (!net.isOnline()) {
     updateDiagnostics.lastCheckTimestamp = new Date().toISOString();
+    updateDiagnostics.lastCheckResult = 'error';
     updateDiagnostics.networkStatus = 'offline';
     updateDiagnostics.uiStatus = 'Retry required';
     updateDiagnostics.errorCode = 'ERR_NETWORK_OFFLINE';
@@ -429,9 +462,11 @@ ipcMain.handle('app:check-for-updates', async () => {
   }
   try {
     lastCheckEpochMs = Date.now();
-    const { autoUpdater } = await import('electron-updater');
-    return await autoUpdater.checkForUpdates();
+    const autoUpdater = await getAutoUpdater();
+    const res = await autoUpdater.checkForUpdates();
+    return { ...res, diagnostics: { ...updateDiagnostics } };
   } catch (err: any) {
+    updateDiagnostics.lastCheckResult = 'error';
     updateDiagnostics.networkStatus = classifyNetworkStatus(err);
     updateDiagnostics.uiStatus = 'Retry required';
     updateDiagnostics.errorCode = String(err?.code || 'ERR_UPDATE_CHECK');
@@ -454,7 +489,7 @@ ipcMain.handle('app:download-update', async () => {
     updateDiagnostics.downloadStatus = 'downloading';
     updateDiagnostics.errorCode = null;
     updateDiagnostics.errorMessage = null;
-    const { autoUpdater } = await import('electron-updater');
+    const autoUpdater = await getAutoUpdater();
     await autoUpdater.downloadUpdate();
     return { ok: true, diagnostics: { ...updateDiagnostics } };
   } catch (err: any) {

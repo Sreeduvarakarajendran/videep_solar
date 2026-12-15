@@ -3,15 +3,12 @@ import { Outlet, Link } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Navbar } from './Navbar';
 import { ChangePasswordModal } from '@/features/auth/components/ChangePasswordModal';
-import { UpdateNotificationBanner } from './UpdateNotificationBanner';
 
 export const AppLayout: React.FC = () => {
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-50 text-slate-800 select-none">
       {/* Non-dismissible First-Login Password Change Modal */}
       <ChangePasswordModal />
-      {/* Electron Desktop Auto-Update Notification */}
-      <UpdateNotificationBanner />
 
       {/* Main Workspace: Sidebar on left, Content on right */}
       <Sidebar />

@@ -57,7 +57,8 @@ export const UpdateNotificationBanner: React.FC = () => {
   useEffect(() => {
     const api = window.electronAPI;
     if (api?.onUpdateStatus) {
-      const unsubscribe = api.onUpdateStatus((data: UpdateStatusPayload) => {
+      const handlePayload = (data: UpdateStatusPayload) => {
+        if (!data) return;
         if (orgId && userId) {
           const d = data.diagnostics;
           void releaseService.reportDeviceUpdateStatus(orgId, userId, {
@@ -80,7 +81,14 @@ export const UpdateNotificationBanner: React.FC = () => {
         setDismissed(false);
         setStartingDownload(false);
         setUpdateState(data);
-      });
+      };
+
+      const unsubscribe = api.onUpdateStatus(handlePayload);
+
+      // Hydrate any update event emitted prior to renderer mount (e.g. startup check)
+      api.getLatestUpdateStatus?.().then((cached) => {
+        if (cached) handlePayload(cached);
+      }).catch(() => {});
 
       const handleOnline = () => {
         void api.checkForUpdates?.();
@@ -140,11 +148,23 @@ export const UpdateNotificationBanner: React.FC = () => {
   const isMandatory = Boolean(policy?.mandatory);
   const currentTargetVersion = updateState?.version || updateState?.diagnostics?.availableVersion || null;
 
-  if (
-    !updateState ||
-    dismissed ||
-    (!isMandatory && laterVersion && currentTargetVersion && laterVersion === currentTargetVersion && updateState.status === 'available')
-  ) {
+  const isVisible = Boolean(
+    updateState &&
+      !dismissed &&
+      !(
+        !isMandatory &&
+        laterVersion &&
+        currentTargetVersion &&
+        laterVersion === currentTargetVersion &&
+        updateState.status === 'available'
+      )
+  );
+
+  useEffect(() => {
+    (window as any).__VIDEEP_UPDATE_BANNER_VISIBLE__ = isVisible;
+  }, [isVisible]);
+
+  if (!isVisible || !updateState) {
     return null;
   }
 

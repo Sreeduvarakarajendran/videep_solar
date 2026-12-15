@@ -17,6 +17,7 @@ export interface ElectronAPI {
   checkForUpdates?: () => Promise<any>;
   downloadUpdate?: () => Promise<any>;
   getUpdateDiagnostics?: () => Promise<any>;
+  getLatestUpdateStatus?: () => Promise<any>;
   quitAndInstall?: () => Promise<any>;
   onUpdateStatus?: (callback: (data: any) => void) => () => void;
 }
@@ -31,6 +32,7 @@ const api: ElectronAPI = {
   checkForUpdates: () => ipcRenderer.invoke('app:check-for-updates'),
   downloadUpdate: () => ipcRenderer.invoke('app:download-update'),
   getUpdateDiagnostics: () => ipcRenderer.invoke('app:get-update-diagnostics'),
+  getLatestUpdateStatus: () => ipcRenderer.invoke('app:get-latest-update-status'),
   quitAndInstall: () => ipcRenderer.invoke('app:quit-and-install'),
   onUpdateStatus: (callback: (data: any) => void) => {
     const subscription = (_event: any, data: any) => callback(data);
