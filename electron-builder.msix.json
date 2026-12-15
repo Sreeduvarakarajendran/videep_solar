@@ -2,7 +2,9 @@
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
   "appId": "com.videepsolar.desktop",
   "productName": "VIDEEP SOLAR",
-  "description": "VIDEEP SOLAR - Enterprise CRM, Inventory and Billing Desktop Software",
+  "extraMetadata": {
+    "description": "VIDEEP SOLAR - Enterprise CRM, Inventory and Billing Desktop Software"
+  },
   "copyright": "Copyright © 2024 VIDEEP SOLAR",
   "directories": {
     "output": "release-msix",
