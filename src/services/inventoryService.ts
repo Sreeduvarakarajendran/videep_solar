@@ -366,7 +366,61 @@ export const inventoryService = {
     const q = query(prodRef, where('organizationId', '==', organizationId));
     const snap = await getDocs(q);
 
-    const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Product));
+    const hasMissingStock = snap.docs.some((d) => {
+      const raw = d.data();
+      return (
+        raw.totalPhysicalStock === undefined &&
+        raw.physicalStock === undefined &&
+        raw.currentStock === undefined
+      );
+    });
+
+    const locTotalsByProduct = new Map<string, { physical: number; reserved: number }>();
+    if (hasMissingStock) {
+      const locSnap = await getDocs(
+        query(collection(db, 'locationStock'), where('organizationId', '==', organizationId))
+      ).catch(() => null);
+      if (locSnap) {
+        locSnap.forEach((ld) => {
+          const l = ld.data();
+          const pid = l.productId;
+          if (!pid) return;
+          const prev = locTotalsByProduct.get(pid) || { physical: 0, reserved: 0 };
+          prev.physical += Number(l.physicalStock ?? 0);
+          prev.reserved += Number(l.reservedStock ?? 0);
+          locTotalsByProduct.set(pid, prev);
+        });
+      }
+    }
+
+    const list = snap.docs.map((d) => {
+      const raw = d.data();
+      const locAgg = locTotalsByProduct.get(d.id);
+      const physical = Number(
+        raw.totalPhysicalStock ?? raw.physicalStock ?? raw.currentStock ?? locAgg?.physical ?? 0
+      );
+      const reserved = Number(
+        raw.totalReservedStock ?? raw.reservedStock ?? locAgg?.reserved ?? 0
+      );
+      const safePhysical = Number.isFinite(physical) ? physical : 0;
+      const safeReserved = Number.isFinite(reserved) ? reserved : 0;
+      const available = safePhysical - safeReserved;
+      return {
+        ...raw,
+        id: d.id,
+        unit: raw.unit || 'NOS',
+        purchasePrice: Number(raw.purchasePrice ?? 0),
+        sellingPrice: Number(raw.sellingPrice ?? 0),
+        taxRate: Number(raw.taxRate ?? 18),
+        minStock: Number(raw.minStock ?? 5),
+        reorderLevel: Number(raw.reorderLevel ?? 10),
+        totalPhysicalStock: safePhysical,
+        totalReservedStock: safeReserved,
+        totalAvailableStock: available,
+        totalDamagedStock: Number(raw.totalDamagedStock ?? 0),
+        totalInTransitStock: Number(raw.totalInTransitStock ?? 0),
+      } as Product;
+    });
     return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   },
 
@@ -385,7 +439,28 @@ export const inventoryService = {
     return onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Product));
+        const list = snap.docs.map((d) => {
+          const raw = d.data();
+          const physical = Number(raw.totalPhysicalStock ?? raw.physicalStock ?? raw.currentStock ?? 0);
+          const reserved = Number(raw.totalReservedStock ?? raw.reservedStock ?? 0);
+          const safePhysical = Number.isFinite(physical) ? physical : 0;
+          const safeReserved = Number.isFinite(reserved) ? reserved : 0;
+          return {
+            ...raw,
+            id: d.id,
+            unit: raw.unit || 'NOS',
+            purchasePrice: Number(raw.purchasePrice ?? 0),
+            sellingPrice: Number(raw.sellingPrice ?? 0),
+            taxRate: Number(raw.taxRate ?? 18),
+            minStock: Number(raw.minStock ?? 5),
+            reorderLevel: Number(raw.reorderLevel ?? 10),
+            totalPhysicalStock: safePhysical,
+            totalReservedStock: safeReserved,
+            totalAvailableStock: safePhysical - safeReserved,
+            totalDamagedStock: Number(raw.totalDamagedStock ?? 0),
+            totalInTransitStock: Number(raw.totalInTransitStock ?? 0),
+          } as Product;
+        });
         list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         onUpdate(list);
       },
@@ -399,7 +474,19 @@ export const inventoryService = {
   async getProductById(productId: string): Promise<Product | null> {
     const snap = await getDoc(doc(db, 'products', productId));
     if (!snap.exists()) return null;
-    return { id: snap.id, ...snap.data() } as Product;
+    const raw = snap.data();
+    const physical = Number(raw.totalPhysicalStock ?? raw.physicalStock ?? raw.currentStock ?? 0);
+    const reserved = Number(raw.totalReservedStock ?? raw.reservedStock ?? 0);
+    const safePhysical = Number.isFinite(physical) ? physical : 0;
+    const safeReserved = Number.isFinite(reserved) ? reserved : 0;
+    return {
+      ...raw,
+      id: snap.id,
+      unit: raw.unit || 'NOS',
+      totalPhysicalStock: safePhysical,
+      totalReservedStock: safeReserved,
+      totalAvailableStock: safePhysical - safeReserved,
+    } as Product;
   },
 
   async createProduct(
@@ -518,6 +605,144 @@ export const inventoryService = {
     }
 
     return product;
+  },
+
+  /**
+   * Adjust total physical stock to an explicit target quantity inside an atomic transaction.
+   * Preserves all existing reservations, updates Available = Physical - Reserved, and logs
+   * an immutable MANUAL_ADJUSTMENT stockMovement.
+   */
+  async adjustPhysicalStockAbsolute(input: {
+    organizationId: string;
+    productId: string;
+    locationId: string;
+    newPhysicalStock: number;
+    reason: string;
+    user: { uid: string; name: string };
+  }): Promise<Product> {
+    const targetPhysical = Math.max(0, Math.floor(Number(input.newPhysicalStock)));
+    if (!Number.isFinite(targetPhysical) || targetPhysical < 0) {
+      throw new Error('Physical stock must be a valid non-negative number.');
+    }
+
+    const now = new Date().toISOString();
+    const locId = input.locationId || `loc_main_${input.organizationId}`;
+    const locStockId = `${locId}_${input.productId}`;
+    const prodRef = doc(db, 'products', input.productId);
+    const locStockRef = doc(db, 'locationStock', locStockId);
+    const locRef = doc(db, 'locations', locId);
+    const movNumber = await this.generateSequenceNumber(input.organizationId, 'MOV');
+    const movDocRef = doc(collection(db, 'stockMovements'));
+
+    return await runTransaction(db, async (transaction) => {
+      const prodSnap = await transaction.get(prodRef);
+      if (!prodSnap.exists()) throw new Error('Product does not exist.');
+      const prodData = prodSnap.data() as Product;
+
+      const prevTotalPhysical = Number(
+        prodData.totalPhysicalStock ?? (prodData as any).physicalStock ?? (prodData as any).currentStock ?? 0
+      );
+      const prevTotalReserved = Number(
+        prodData.totalReservedStock ?? (prodData as any).reservedStock ?? 0
+      );
+      if (targetPhysical < prevTotalReserved) {
+        throw new Error(
+          `Cannot set physical stock (${targetPhysical}) below existing reserved stock (${prevTotalReserved}). Available stock cannot be negative.`
+        );
+      }
+      const delta = targetPhysical - prevTotalPhysical;
+      if (delta === 0) {
+        return {
+          ...prodData,
+          id: prodSnap.id,
+          totalPhysicalStock: prevTotalPhysical,
+          totalReservedStock: prevTotalReserved,
+          totalAvailableStock: prevTotalPhysical - prevTotalReserved,
+        };
+      }
+
+      const locSnap = await transaction.get(locRef);
+      const locName = locSnap.exists() ? (locSnap.data() as Location).name : 'Main Warehouse';
+
+      const locStockSnap = await transaction.get(locStockRef);
+      const locData = locStockSnap.exists() ? (locStockSnap.data() as LocationStock) : null;
+      const curLocPhysical = Number(locData?.physicalStock ?? 0);
+      const curLocReserved = Number(locData?.reservedStock ?? 0);
+      const newLocPhysical = Math.max(0, curLocPhysical + delta);
+      const newLocAvailable = newLocPhysical - curLocReserved;
+
+      const updatedLocStock: LocationStock = {
+        id: locStockId,
+        organizationId: input.organizationId,
+        productId: prodSnap.id,
+        productName: prodData.name,
+        sku: prodData.sku,
+        locationId: locId,
+        locationName: locName,
+        physicalStock: newLocPhysical,
+        reservedStock: curLocReserved,
+        availableStock: newLocAvailable,
+        damagedStock: Number(locData?.damagedStock ?? 0),
+        inTransitStock: Number(locData?.inTransitStock ?? 0),
+        lastStockMovementAt: now,
+        updatedAt: now,
+      };
+      transaction.set(locStockRef, sanitizeData(updatedLocStock), { merge: true });
+
+      const newTotalAvailable = targetPhysical - prevTotalReserved;
+      let newStatus: ProductStatus = prodData.status;
+      if (newTotalAvailable <= 0) {
+        newStatus = 'OUT_OF_STOCK';
+      } else if (newTotalAvailable <= (prodData.reorderLevel ?? 10)) {
+        newStatus = 'LOW_STOCK';
+      } else {
+        newStatus = 'ACTIVE';
+      }
+
+      transaction.update(prodRef, {
+        totalPhysicalStock: targetPhysical,
+        totalReservedStock: prevTotalReserved,
+        totalAvailableStock: newTotalAvailable,
+        status: newStatus,
+        updatedAt: now,
+      });
+
+      const movement: StockMovement = {
+        id: movDocRef.id,
+        organizationId: input.organizationId,
+        movementNumber: movNumber,
+        productId: prodSnap.id,
+        productName: prodData.name,
+        sku: prodData.sku,
+        locationId: locId,
+        locationName: locName,
+        quantity: Math.abs(delta),
+        beforeQuantity: prevTotalPhysical,
+        afterQuantity: targetPhysical,
+        movementType: 'ADJUSTMENT',
+        referenceDocument: {
+          type: 'MANUAL_ADJUSTMENT',
+          id: prodSnap.id,
+          documentNumber: movNumber,
+        },
+        userId: input.user.uid,
+        userName: input.user.name,
+        timestamp: now,
+        remarks: input.reason.trim() || `Physical stock adjusted from ${prevTotalPhysical} to ${targetPhysical}`,
+        createdAt: now,
+      };
+      transaction.set(movDocRef, sanitizeData(movement));
+
+      return {
+        ...prodData,
+        id: prodSnap.id,
+        totalPhysicalStock: targetPhysical,
+        totalReservedStock: prevTotalReserved,
+        totalAvailableStock: newTotalAvailable,
+        status: newStatus,
+        updatedAt: now,
+      };
+    });
   },
 
   async updateProduct(

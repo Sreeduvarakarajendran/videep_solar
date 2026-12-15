@@ -16,8 +16,8 @@ export const inventoryService = {
     const snap = await getDocs(q);
     return snap.docs.map(d => {
       const data = d.data();
-      const physical = Number(data.totalPhysicalStock || data.currentStock || 0);
-      const reserved = Number(data.totalReservedStock || data.reservedStock || 0);
+      const physical = Number(data.totalPhysicalStock ?? data.physicalStock ?? data.currentStock ?? 0);
+      const reserved = Number(data.totalReservedStock ?? data.reservedStock ?? 0);
       const available = physical - reserved;
 
       return {

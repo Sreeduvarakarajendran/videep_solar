@@ -60,12 +60,26 @@ service cloud.firestore {
     match /users/{userId} {
       // User can read self, or any teammate in the company
       allow read: if isAuthenticated();
-      // User can update their own profile, or admins/managers can manage users
-      allow write: if isAuthenticated() && (
-        request.auth.uid == userId || 
+      allow create: if isAuthenticated() && (
         hasPermission('USER_MANAGE') ||
         hasPermission('SETTINGS_MANAGE')
       );
+      allow update: if isAuthenticated() && (
+        hasPermission('USER_MANAGE') ||
+        hasPermission('SETTINGS_MANAGE') ||
+        (
+          request.auth.uid == userId &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'role',
+            'roleId',
+            'organizationId',
+            'active',
+            'status',
+            'customPermissions'
+          ])
+        )
+      );
+      allow delete: if false;
     }
 
     // 3. Roles Collection: Authenticated employees can read system & company roles

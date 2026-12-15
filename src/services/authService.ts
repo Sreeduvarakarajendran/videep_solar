@@ -1,10 +1,13 @@
 import { 
   signInWithEmailAndPassword, 
+  createUserWithEmailAndPassword,
+  getAuth,
   signOut, 
   sendPasswordResetEmail,
   updatePassword,
   confirmPasswordReset as fbConfirmPasswordReset
 } from 'firebase/auth';
+import { initializeApp, deleteApp, getApp } from 'firebase/app';
 import { 
   doc, 
   getDoc, 
@@ -16,7 +19,7 @@ import {
   getDocs
 } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
-import { resolveLoginIdentifier } from '@/lib/authUtils';
+import { resolveLoginIdentifier, normalizePhoneNumber, phoneToInternalEmail, toE164Phone } from '@/lib/authUtils';
 import { localTestStore } from './localTestStore';
 import { 
   UserProfile, 
@@ -252,6 +255,93 @@ export const authService = {
     };
     await setDoc(docRef, profileData, { merge: true });
     return profileData;
+  },
+
+  /**
+   * Provision a phone-number employee in Firebase Auth (via secondary app so Admin stays logged in)
+   * and create their Firestore user profile with mustChangePassword: true.
+   */
+  async provisionPhoneEmployee(params: {
+    organizationId: string;
+    name: string;
+    phone: string;
+    role: SystemRole;
+    initialPassword: string;
+  }): Promise<UserProfile> {
+    const digits = normalizePhoneNumber(params.phone);
+    if (digits.length !== 10) {
+      throw new Error('Please enter a valid 10-digit Indian mobile number.');
+    }
+    if (!params.initialPassword || params.initialPassword.length < 6) {
+      throw new Error('Initial temporary password must be at least 6 characters.');
+    }
+
+    // Prevent duplicate phone numbers in the organization
+    const existingUsers = await this.getOrganizationUsers(params.organizationId);
+    const duplicate = existingUsers.find(
+      (u) => normalizePhoneNumber(u.phone || u.phoneNumber || '') === digits
+    );
+    if (duplicate) {
+      throw new Error(`Phone number ${digits} is already registered to ${duplicate.name}.`);
+    }
+
+    const internalEmail = phoneToInternalEmail(digits);
+    const e164 = toE164Phone(digits);
+
+    if (localTestStore.isTestModeActive()) {
+      const pseudoUid = `user_${digits}`;
+      return localTestStore.createUser({
+        uid: pseudoUid,
+        id: pseudoUid,
+        organizationId: params.organizationId,
+        name: params.name.trim(),
+        displayName: params.name.trim(),
+        email: internalEmail,
+        phone: e164,
+        phoneNumber: e164,
+        roleId: `role_${params.role.toLowerCase()}`,
+        role: params.role,
+        active: true,
+        status: 'ACTIVE',
+        mustChangePassword: true,
+        isTeamMember: true,
+      });
+    }
+
+    const primaryConfig = getApp().options;
+    const secondaryName = `admin-provisioner-${Date.now()}`;
+    const secondaryApp = initializeApp(primaryConfig, secondaryName);
+    const secondaryAuth = getAuth(secondaryApp);
+
+    try {
+      const cred = await createUserWithEmailAndPassword(secondaryAuth, internalEmail, params.initialPassword);
+      const uid = cred.user.uid;
+      await signOut(secondaryAuth).catch(() => {});
+
+      const now = new Date().toISOString();
+      const profileData: UserProfile = {
+        uid,
+        id: uid,
+        organizationId: params.organizationId,
+        name: params.name.trim(),
+        displayName: params.name.trim(),
+        email: internalEmail,
+        phone: e164,
+        phoneNumber: e164,
+        roleId: `role_${params.role.toLowerCase()}`,
+        role: params.role,
+        active: true,
+        status: 'ACTIVE',
+        mustChangePassword: true,
+        isTeamMember: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await setDoc(doc(db, 'users', uid), profileData, { merge: true });
+      return profileData;
+    } finally {
+      await deleteApp(secondaryApp).catch(() => {});
+    }
   },
 
   /**

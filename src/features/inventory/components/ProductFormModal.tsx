@@ -26,6 +26,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 }) => {
   const { user, profile } = useAuthStore();
   const orgId = profile?.organizationId || 'org_videep_default';
+  const canManageInventory =
+    profile?.role === 'ADMIN' || profile?.role === 'INVENTORY' || profile?.role === 'MANAGER';
 
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
@@ -39,9 +41,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [active, setActive] = useState<boolean>(true);
   const [imageUrl, setImageUrl] = useState<string>('');
 
-  // Initial stock fields for brand new products
+  // Stock fields (opening stock on add; physical stock adjustment on edit)
   const [initialStock, setInitialStock] = useState<string>('0');
   const [initialLocationId, setInitialLocationId] = useState<string>('');
+  const [physicalStockEdit, setPhysicalStockEdit] = useState<string>('0');
+  const [adjustmentReason, setAdjustmentReason] = useState<string>('');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +66,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setActive(productToEdit.active !== false);
       setImageUrl(productToEdit.imageUrl || '');
       setInitialStock('0');
-      setInitialLocationId('');
+      setInitialLocationId(locations[0]?.id || `loc_main_${orgId}`);
+      setPhysicalStockEdit(String(Number(productToEdit.totalPhysicalStock ?? 0)));
+      setAdjustmentReason('');
     } else {
       setName('');
       setSku(`SOL-${Date.now().toString(36).toUpperCase()}`);
@@ -76,7 +82,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setActive(true);
       setImageUrl('');
       setInitialStock('0');
-      setInitialLocationId(locations[0]?.id || '');
+      setInitialLocationId(locations[0]?.id || `loc_main_${orgId}`);
+      setPhysicalStockEdit('0');
+      setAdjustmentReason('');
     }
     setError(null);
   }, [isOpen, productToEdit, locations]);
@@ -104,7 +112,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     setLoading(true);
     try {
       if (productToEdit) {
-        const updated = await inventoryService.updateProduct(
+        const actor = { uid: user?.uid || 'user_1', name: profile?.name || user?.displayName || 'Admin' };
+        let updated = await inventoryService.updateProduct(
           productToEdit.id,
           {
             name: name.trim(),
@@ -121,8 +130,32 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             active,
             imageUrl: imageUrl.trim() || undefined,
           },
-          { uid: user?.uid || 'user_1', name: user?.displayName || 'Admin' }
+          actor
         );
+
+        const prevPhysical = Number(productToEdit.totalPhysicalStock ?? 0);
+        const parsedNewPhysical = Math.floor(Number(physicalStockEdit));
+        if (!Number.isFinite(parsedNewPhysical) || parsedNewPhysical < 0) {
+          setError('Physical Stock must be a valid non-negative number.');
+          setLoading(false);
+          return;
+        }
+        if (parsedNewPhysical !== prevPhysical) {
+          if (!canManageInventory) {
+            setError('You do not have permission to adjust physical stock quantities.');
+            setLoading(false);
+            return;
+          }
+          updated = await inventoryService.adjustPhysicalStockAbsolute({
+            organizationId: orgId,
+            productId: productToEdit.id,
+            locationId: initialLocationId || locations[0]?.id || `loc_main_${orgId}`,
+            newPhysicalStock: parsedNewPhysical,
+            reason: adjustmentReason.trim() || `Manual physical stock update (${prevPhysical} -> ${parsedNewPhysical} ${unit})`,
+            user: actor,
+          });
+        }
+
         onSuccess(updated);
         onClose();
       } else {
@@ -335,16 +368,17 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             </div>
           </div>
 
-          {/* Initial Stock row only for new items */}
-          {!productToEdit && (
+          {/* Physical Stock row (Opening stock on add; auditable adjustment on edit) */}
+          {!productToEdit ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-lg border border-solar-500/20 bg-solar-500/5">
               <div>
-                <label className="block text-solar-400 font-medium mb-1">
-                  Opening Physical Stock (Optional)
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Physical Stock ({unit})
                 </label>
                 <input
                   type="number"
                   min="0"
+                  step="1"
                   value={initialStock}
                   onChange={(e) => setInitialStock(e.target.value)}
                   className="w-full px-3 py-1.5 bg-background border border-input rounded text-foreground font-mono focus:ring-1 focus:ring-solar-500 outline-none"
@@ -353,21 +387,86 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-solar-400 font-medium mb-1">
-                  Initial Receiving Warehouse Location
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Receiving Warehouse Location
                 </label>
                 <select
                   value={initialLocationId}
                   onChange={(e) => setInitialLocationId(e.target.value)}
                   className="w-full px-3 py-1.5 bg-background border border-input rounded text-foreground focus:ring-1 focus:ring-solar-500 outline-none"
                 >
-                  {locations.map((loc) => (
-                    <option key={loc.id} value={loc.id}>
-                      {loc.name} ({loc.code})
-                    </option>
-                  ))}
+                  {locations.length === 0 ? (
+                    <option value={`loc_main_${orgId}`}>Main Central Warehouse</option>
+                  ) : (
+                    locations.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.name} ({loc.code})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
+            </div>
+          ) : (
+            <div className="p-3 rounded-lg border border-amber-200 bg-amber-50/60 space-y-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Physical Stock ({unit})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    disabled={!canManageInventory}
+                    value={physicalStockEdit}
+                    onChange={(e) => setPhysicalStockEdit(e.target.value)}
+                    className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded text-slate-900 font-mono focus:ring-1 focus:ring-amber-500 outline-none disabled:bg-slate-100 disabled:text-slate-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 font-medium mb-1">
+                    Warehouse for Adjustment
+                  </label>
+                  <select
+                    disabled={!canManageInventory}
+                    value={initialLocationId}
+                    onChange={(e) => setInitialLocationId(e.target.value)}
+                    className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded text-slate-900 focus:ring-1 focus:ring-amber-500 outline-none disabled:bg-slate-100"
+                  >
+                    {locations.length === 0 ? (
+                      <option value={`loc_main_${orgId}`}>Main Central Warehouse</option>
+                    ) : (
+                      locations.map((loc) => (
+                        <option key={loc.id} value={loc.id}>
+                          {loc.name} ({loc.code})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                <div className="text-[11px] font-mono bg-white border border-slate-200 rounded px-2.5 py-1.5">
+                  <div className="text-slate-500">Reserved: <strong className="text-amber-700">{Number(productToEdit.totalReservedStock ?? 0)} {unit}</strong></div>
+                  <div className="text-slate-700">Available: <strong className="text-emerald-700">{(parseInt(physicalStockEdit, 10) || 0) - Number(productToEdit.totalReservedStock ?? 0)} {unit}</strong></div>
+                </div>
+              </div>
+
+              {canManageInventory && Number(physicalStockEdit) !== Number(productToEdit.totalPhysicalStock ?? 0) && (
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">
+                    Stock Adjustment Reason (Auditable Movement)
+                  </label>
+                  <input
+                    type="text"
+                    value={adjustmentReason}
+                    onChange={(e) => setAdjustmentReason(e.target.value)}
+                    placeholder="e.g. Physical warehouse count reconciliation"
+                    className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded text-slate-900 focus:ring-1 focus:ring-amber-500 outline-none"
+                  />
+                </div>
+              )}
             </div>
           )}
 

@@ -21,15 +21,16 @@ import {
   Check
 } from 'lucide-react';
 import { 
-  resolveRoleFromEmail, 
   getRoleActionsSummary, 
   RoleActionsSummary 
 } from '@/lib/roleResolver';
+import { normalizePhoneNumber, toE164Phone } from '@/lib/authUtils';
 import { Button } from '@/components/ui/Button';
 
 export const UserManagementPage: React.FC = () => {
-  const { profile, organization } = useAuthStore();
+  const { profile, organization, hasPermission } = useAuthStore();
   const orgId = organization?.id || profile?.organizationId || 'org_videep_local_test';
+  const canManageUsers = hasPermission('USER_MANAGE') || profile?.role === 'ADMIN';
 
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,10 +45,10 @@ export const UserManagementPage: React.FC = () => {
 
   // Add User Form State
   const [newName, setNewName] = useState('');
-  const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
+  const [newTempPassword, setNewTempPassword] = useState('');
   const [newRole, setNewRole] = useState<SystemRole>('SALES');
-  const [autoDetectedRule, setAutoDetectedRule] = useState<{ role: SystemRole; rule: string; pattern: string } | null>(null);
+  const [editPhone, setEditPhone] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -70,77 +71,34 @@ export const UserManagementPage: React.FC = () => {
     loadUsers();
   }, [loadUsers]);
 
-  // Handle email changes during creation to auto-detect matching role regex
-  const handleEmailChange = (val: string) => {
-    setNewEmail(val);
-    if (!val.trim()) {
-      setAutoDetectedRule(null);
-      return;
-    }
-    const resolution = resolveRoleFromEmail(val);
-    if (resolution.matchedPattern !== 'none') {
-      setAutoDetectedRule({
-        role: resolution.role,
-        rule: resolution.matchedRule,
-        pattern: resolution.matchedPattern,
-      });
-      setNewRole(resolution.role);
-    } else {
-      setAutoDetectedRule(null);
-    }
-  };
-
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageUsers) {
+      setFeedbackMsg({ type: 'error', text: 'Only authorized administrators can register employees.' });
+      return;
+    }
     setIsSubmitting(true);
     setFeedbackMsg(null);
 
     try {
-      const emailLower = newEmail.trim().toLowerCase();
-      let regexRule = 'manual';
-      let levelName = `${newRole} Level (Default)`;
-
-      if (/admin/i.test(emailLower)) {
-        regexRule = '/admin/';
-        levelName = 'Administrator Level';
-      } else if (/technical/i.test(emailLower)) {
-        regexRule = '/technical/';
-        levelName = 'Technical Level';
-      } else if (/operation/i.test(emailLower)) {
-        regexRule = '/operation/';
-        levelName = 'Sales Level (Operations)';
-      }
-
-      const pseudoUid = `user_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const created = await authService.createUserProfile({
-        uid: pseudoUid,
-        id: pseudoUid,
+      const created = await authService.provisionPhoneEmployee({
         organizationId: orgId,
         name: newName.trim(),
-        displayName: newName.trim(),
-        email: emailLower,
         phone: newPhone.trim(),
-        phoneNumber: newPhone.trim(),
-        roleId: `role_${newRole.toLowerCase()}`,
         role: newRole,
-        active: true,
-        status: 'ACTIVE',
-        regexRule,
-        levelName,
-        isTeamMember: false,
+        initialPassword: newTempPassword,
       });
 
       setUsers((prev) => [...prev, created]);
-      setFeedbackMsg({ 
-        type: 'success', 
-        text: `User ${newName} provisioned successfully with role ${newRole} (${regexRule}).` 
+      setFeedbackMsg({
+        type: 'success',
+        text: `Employee ${created.name} (${created.phone}) registered with role ${created.role}. First-login password change required.`,
       });
       setIsAddModalOpen(false);
       setNewName('');
-      setNewEmail('');
       setNewPhone('');
+      setNewTempPassword('');
       setNewRole('SALES');
-      setAutoDetectedRule(null);
     } catch (err: unknown) {
       console.error('Error creating user:', err);
       setFeedbackMsg({ type: 'error', text: err instanceof Error ? err.message : 'Failed to provision user.' });
@@ -149,23 +107,50 @@ export const UserManagementPage: React.FC = () => {
     }
   };
 
-  const handleUpdateRole = async (targetUser: UserProfile, updatedRole: SystemRole) => {
+  const handleUpdateMember = async (targetUser: UserProfile, updatedRole: SystemRole, updatedPhoneRaw?: string) => {
+    if (!canManageUsers) {
+      setFeedbackMsg({ type: 'error', text: 'Only authorized administrators can modify employee access.' });
+      return;
+    }
     try {
-      await authService.updateUserProfile(targetUser.uid, {
+      const updates: Partial<UserProfile> = {
         role: updatedRole,
         roleId: `role_${updatedRole.toLowerCase()}`,
-      });
+      };
+      if (updatedPhoneRaw !== undefined) {
+        const digits = normalizePhoneNumber(updatedPhoneRaw);
+        if (digits.length !== 10) {
+          setFeedbackMsg({ type: 'error', text: 'Please enter a valid 10-digit mobile number.' });
+          return;
+        }
+        const dup = users.find(
+          (u) => u.uid !== targetUser.uid && normalizePhoneNumber(u.phone || u.phoneNumber || '') === digits
+        );
+        if (dup) {
+          setFeedbackMsg({ type: 'error', text: `Phone number ${digits} is already assigned to ${dup.name}.` });
+          return;
+        }
+        const e164 = toE164Phone(digits);
+        updates.phone = e164;
+        updates.phoneNumber = e164;
+      }
+
+      await authService.updateUserProfile(targetUser.uid, updates);
       setUsers((prev) =>
-        prev.map((u) => (u.uid === targetUser.uid ? { ...u, role: updatedRole, roleId: `role_${updatedRole.toLowerCase()}` } : u))
+        prev.map((u) => (u.uid === targetUser.uid ? { ...u, ...updates } : u))
       );
       setEditUser(null);
-      setFeedbackMsg({ type: 'success', text: `Role for ${targetUser.name} updated to ${updatedRole}.` });
+      setFeedbackMsg({ type: 'success', text: `Updated ${targetUser.name} (${updates.phone || targetUser.phone || ''}, role: ${updatedRole}).` });
     } catch (err: unknown) {
-      setFeedbackMsg({ type: 'error', text: err instanceof Error ? err.message : 'Failed to update role.' });
+      setFeedbackMsg({ type: 'error', text: err instanceof Error ? err.message : 'Failed to update member.' });
     }
   };
 
   const handleToggleActive = async (targetUser: UserProfile) => {
+    if (!canManageUsers) {
+      setFeedbackMsg({ type: 'error', text: 'Only authorized administrators can activate or deactivate accounts.' });
+      return;
+    }
     const updatedStatus = !targetUser.active;
     try {
       await authService.updateUserProfile(targetUser.uid, {
@@ -254,25 +239,27 @@ export const UserManagementPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
-          <Button
-            variant="secondary"
-            onClick={handleSyncStaff}
-            disabled={isSyncing}
-            icon={<RotateCw className={`h-4 w-4 text-amber-500 ${isSyncing ? 'animate-spin' : ''}`} />}
-            title="Reload standard staff members"
-          >
-            Sync Pre-Configured Staff
-          </Button>
+        {canManageUsers && (
+          <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
+            <Button
+              variant="secondary"
+              onClick={handleSyncStaff}
+              disabled={isSyncing}
+              icon={<RotateCw className={`h-4 w-4 text-amber-500 ${isSyncing ? 'animate-spin' : ''}`} />}
+              title="Reload standard staff members"
+            >
+              Sync Pre-Configured Staff
+            </Button>
 
-          <Button
-            variant="primary"
-            onClick={() => setIsAddModalOpen(true)}
-            icon={<UserPlus className="h-4 w-4 stroke-[2.2]" />}
-          >
-            Provision New User
-          </Button>
-        </div>
+            <Button
+              variant="primary"
+              onClick={() => setIsAddModalOpen(true)}
+              icon={<UserPlus className="h-4 w-4 stroke-[2.2]" />}
+            >
+              Provision New User
+            </Button>
+          </div>
+        )}
       </div>
 
       {feedbackMsg && (
@@ -535,14 +522,19 @@ export const UserManagementPage: React.FC = () => {
                           <Eye className="h-3 w-3 text-amber-600" />
                           <span>Actions</span>
                         </button>
-                        <button
-                          onClick={() => setEditUser(u)}
-                          className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer"
-                          title="Modify business role"
-                        >
-                          <Edit2 className="h-3 w-3 text-slate-500" />
-                          <span>Role</span>
-                        </button>
+                        {canManageUsers && (
+                          <button
+                            onClick={() => {
+                              setEditUser(u);
+                              setEditPhone(u.phone || u.phoneNumber || '');
+                            }}
+                            className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                            title="Modify business role or phone number"
+                          >
+                            <Edit2 className="h-3 w-3 text-slate-500" />
+                            <span>Edit</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -589,36 +581,29 @@ export const UserManagementPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Corporate Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={newEmail}
-                  onChange={(e) => handleEmailChange(e.target.value)}
-                  placeholder="ramesh.operations@videepsolar.com"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
-                />
-                {autoDetectedRule && (
-                  <div className="mt-1.5 p-2 rounded bg-teal-50 border border-teal-200 text-[11px] text-teal-800 flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-teal-600 shrink-0" />
-                    <span>
-                      Auto-detected: <strong>/{autoDetectedRule.pattern}/i</strong> rule matches <strong>{autoDetectedRule.role}</strong>
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Phone Number
+                  Mobile Phone Number (Login ID)
                 </label>
                 <input
                   type="tel"
                   required
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="+91 98251 00015"
+                  placeholder="9944010555 or +91 9944010555"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Initial Temporary Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newTempPassword}
+                  onChange={(e) => setNewTempPassword(e.target.value)}
+                  placeholder="Minimum 6 characters (first-login change enforced)"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                 />
               </div>
@@ -755,17 +740,30 @@ export const UserManagementPage: React.FC = () => {
             </button>
 
             <h3 className="font-bold text-base text-slate-900 mb-1">
-              Change Role: {editUser.name}
+              Edit Member: {editUser.name}
             </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Select the new business role for this user.
+            <p className="text-xs text-slate-500 mb-3">
+              Update registered mobile number or business role.
             </p>
+
+            <div className="mb-3">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Registered Phone Number
+              </label>
+              <input
+                type="tel"
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                placeholder="10-digit mobile number"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
+              />
+            </div>
 
             <div className="space-y-2">
               {availableRoles.map((r) => (
                 <button
                   key={r}
-                  onClick={() => handleUpdateRole(editUser, r)}
+                  onClick={() => handleUpdateMember(editUser, r, editPhone)}
                   className={`w-full p-2.5 rounded-lg text-xs font-bold flex items-center justify-between border transition-all cursor-pointer ${
                     editUser.role === r
                       ? 'bg-[#0f172a] text-white border-[#0f172a] shadow-xs'

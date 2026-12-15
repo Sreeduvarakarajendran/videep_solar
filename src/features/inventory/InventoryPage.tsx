@@ -582,10 +582,10 @@ export const InventoryPage: React.FC = () => {
                             </div>
                           </td>
                           <td className="py-3 px-4 font-bold text-slate-900 font-mono">
-                            {isSalesUser ? <span className="text-slate-400 font-sans text-xs">Restricted</span> : `${p.totalPhysicalStock} ${p.unit}`}
+                            {isSalesUser ? <span className="text-slate-400 font-sans text-xs">Restricted</span> : `${Number(p.totalPhysicalStock ?? 0)} ${p.unit || 'NOS'}`}
                           </td>
                           <td className="py-3 px-4 font-bold text-amber-600 font-mono">
-                            {isSalesUser ? <span className="text-slate-400 font-sans text-xs">Restricted</span> : `${p.totalReservedStock} ${p.unit}`}
+                            {isSalesUser ? <span className="text-slate-400 font-sans text-xs">Restricted</span> : `${Number(p.totalReservedStock ?? 0)} ${p.unit || 'NOS'}`}
                           </td>
                           <td className="py-3 px-4">
                             {isSalesUser ? (
@@ -595,12 +595,12 @@ export const InventoryPage: React.FC = () => {
                                 <div className={`font-bold font-mono flex items-center gap-1 ${
                                   isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-emerald-600'
                                 }`}>
-                                  {p.totalAvailableStock} {p.unit}
+                                  {Number(p.totalAvailableStock ?? (Number(p.totalPhysicalStock ?? 0) - Number(p.totalReservedStock ?? 0)))} {p.unit || 'NOS'}
                                   {isOut && <PackageX className="h-3.5 w-3.5 text-rose-500" />}
                                   {isLow && <AlertTriangle className="h-3.5 w-3.5 text-amber-500 animate-pulse" />}
                                 </div>
                                 <div className="text-[10px] text-slate-400 font-mono">
-                                  {p.totalPhysicalStock} - {p.totalReservedStock}
+                                  {Number(p.totalPhysicalStock ?? 0)} - {Number(p.totalReservedStock ?? 0)}
                                 </div>
                               </>
                             )}
